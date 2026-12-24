@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run",
+    "test": "vitest run src apps-script",
     "screens": "node scripts/screens.mjs",
     "icons": "node scripts/make-icons.mjs",
     "preview:build": "node preview/build.mjs"

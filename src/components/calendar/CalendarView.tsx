@@ -2,19 +2,13 @@
 
 import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { addDays, formatClock, isoDate, meetingsOn, startOfDay } from "@/lib/time";
+import { addDays, isoDate, meetingsOn, startLabel, startOfDay } from "@/lib/time";
 import type { Meeting } from "@/lib/types";
 import { useWorkspace } from "@/lib/workspace";
 import { Button, Card, PageHeader, Segmented, shortDate } from "@/components/ui/kit";
 
 type View = "week" | "month";
 
-export const CAL_COLOR: Record<string, string> = {
-  Personal: "var(--cal-personal)",
-  Family: "var(--cal-family)",
-  Work: "var(--cal-work)",
-};
-const color = (m: Meeting) => CAL_COLOR[m.calendar ?? "Personal"] ?? "var(--primary)";
 
 export function CalendarView() {
   const ws = useWorkspace();
@@ -97,11 +91,11 @@ export function CalendarView() {
       {view === "week" ? <Week days={days} meetings={ws.meetings} isAway={isAway} today={today} /> : <Month days={days} meetings={ws.meetings} isAway={isAway} today={today} month={days[10].getMonth()} />}
 
       <ul className="mt-5 flex flex-wrap gap-4 text-[14px] text-muted" aria-label="Calendars">
-        {Object.entries(CAL_COLOR)
-          .filter(([c]) => ws.data.calendars.includes(c) && ws.calendarVisible(c))
-          .map(([c, col]) => (
+        {ws.data.calendars
+          .filter((c) => ws.calendarVisible(c))
+          .map((c) => (
             <li key={c} className="inline-flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: col }} aria-hidden="true" />
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: ws.calendarColor(c) }} aria-hidden="true" />
               {c}
             </li>
           ))}
@@ -113,6 +107,8 @@ export function CalendarView() {
 type GridProps = { days: Date[]; meetings: Meeting[]; isAway: (d: Date) => boolean; today: Date };
 
 function Week({ days, meetings, isAway, today }: GridProps) {
+  const { calendarColor } = useWorkspace();
+  const color = (m: Meeting) => calendarColor(m.calendar ?? "Personal");
   return (
     <ol className="grid grid-cols-1 gap-3 md:grid-cols-7 md:gap-2">
       {days.map((d) => {
@@ -132,7 +128,7 @@ function Week({ days, meetings, isAway, today }: GridProps) {
               <ul className="space-y-1.5">
                 {list.map((m) => (
                   <li key={m.id} className="rounded-lg bg-bg px-2.5 py-1.5" style={{ boxShadow: `inset 3px 0 0 ${color(m)}` }}>
-                    <span className="block text-[13px] text-muted tabular-nums">{formatClock(new Date(m.start))}</span>
+                    <span className="block text-[13px] text-muted tabular-nums">{startLabel(m)}</span>
                     <span className="block text-[14px] leading-snug font-medium">{m.title}</span>
                   </li>
                 ))}
@@ -146,6 +142,8 @@ function Week({ days, meetings, isAway, today }: GridProps) {
 }
 
 function Month({ days, meetings, isAway, today, month }: GridProps & { month: number }) {
+  const { calendarColor } = useWorkspace();
+  const color = (m: Meeting) => calendarColor(m.calendar ?? "Personal");
   const heads = days.slice(0, 7).map((d) => d.toLocaleDateString(undefined, { weekday: "short" }));
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-surface">

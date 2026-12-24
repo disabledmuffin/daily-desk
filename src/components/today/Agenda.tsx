@@ -1,5 +1,5 @@
 import { CalendarDays } from "lucide-react";
-import { formatClock, meetingsOn } from "@/lib/time";
+import { formatClock, meetingsOn, startLabel } from "@/lib/time";
 import type { Meeting } from "@/lib/types";
 
 const dayName = (d: Date, long = false) =>
@@ -8,7 +8,7 @@ const dayName = (d: Date, long = false) =>
 /** Today's events as a list, with past events faded and the next one marked. */
 export function TodayAgenda({ day, meetings, now, away }: { day: Date; meetings: Meeting[]; now: Date; away: boolean }) {
   const list = meetingsOn(meetings, day);
-  const nextId = list.find((m) => new Date(m.end) > now)?.id;
+  const nextId = list.find((m) => !m.allDay && new Date(m.end) > now)?.id;
   return (
     <section aria-labelledby="today-h" className="rounded-2xl border border-line bg-surface p-4 md:p-6">
       <h2 id="today-h" className="mb-3 flex flex-wrap items-baseline gap-x-2 font-serif text-[24px] font-semibold md:text-[28px]">
@@ -23,7 +23,7 @@ export function TodayAgenda({ day, meetings, now, away }: { day: Date; meetings:
           {list.map((m) => {
             const s = new Date(m.start);
             const e = new Date(m.end);
-            const past = e <= now;
+            const past = !m.allDay && e <= now;
             const live = s <= now && now < e;
             const next = m.id === nextId;
             return (
@@ -32,7 +32,7 @@ export function TodayAgenda({ day, meetings, now, away }: { day: Date; meetings:
                 className={`flex min-h-[60px] items-center gap-4 border-line py-3 not-last:border-b ${past ? "opacity-55" : ""}`}
               >
                 <span className="w-[104px] shrink-0 text-[15px] text-muted tabular-nums md:w-[120px] md:text-[16px]">
-                  {formatClock(s)} – {formatClock(e)}
+                  {m.allDay ? "All day" : `${formatClock(s)} – ${formatClock(e)}`}
                 </span>
                 <span className={`h-9 w-1 shrink-0 rounded-full ${next ? "bg-primary" : "bg-chart"}`} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-[18px]">{m.title}</span>
@@ -79,7 +79,7 @@ export function DayAgenda({ days, meetings, isAway }: { days: Date[]; meetings: 
                 {list.map((m) => (
                   <li key={m.id} className="flex items-center gap-3 text-[15px]">
                     <CalendarDays size={16} strokeWidth={1.6} className="shrink-0 text-primary" aria-hidden="true" />
-                    <span className="w-12 shrink-0 text-muted tabular-nums">{formatClock(new Date(m.start))}</span>
+                    <span className="w-12 shrink-0 text-muted tabular-nums">{startLabel(m)}</span>
                     <span className="min-w-0 truncate">{m.title}</span>
                   </li>
                 ))}

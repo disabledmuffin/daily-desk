@@ -27,7 +27,8 @@ export function PlanToday() {
       <h2 id="plan-h" className="mb-4 font-serif text-[26px] font-semibold tracking-[-0.01em] lg:text-[30px]">
         Plan today
       </h2>
-      <ul className="rounded-2xl border border-line bg-surface px-3 lg:px-3.5" aria-describedby="plan-help">
+      {plan.length === 0 && <p className="rounded-2xl border border-line bg-surface px-4 py-4 text-muted">Nothing due today. To-dos due today or overdue show up here.</p>}
+      <ul className={`rounded-2xl border border-line bg-surface px-3 lg:px-3.5 ${plan.length === 0 ? "hidden" : ""}`} aria-describedby="plan-help">
         {plan.map((t, i) => (
           <li
             key={t.id}
@@ -59,7 +60,7 @@ export function PlanToday() {
                 <span className={`block text-[17px] font-semibold lg:text-[18px] ${t.done ? "text-muted line-through" : ""}`}>{t.title}</span>
                 <span className="block text-[14px] text-muted">{t.reason}</span>
               </span>
-              <span className="shrink-0 text-[15px] text-muted tabular-nums lg:text-[16px]">~ {t.estimateMin} min</span>
+              {t.estimateMin > 0 && <span className="shrink-0 text-[15px] text-muted tabular-nums lg:text-[16px]">~ {t.estimateMin} min</span>}
             </label>
           </li>
         ))}

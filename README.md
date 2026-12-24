@@ -40,7 +40,7 @@ Optional: `npm run screens` takes desktop, tablet and phone screenshots into `/t
 Screens never fetch data themselves. They read the workspace store (`src/lib/workspace.tsx`), which talks to the active **backend** (`src/lib/backend/`):
 
 - `demo.ts`: seeded demo data, nothing leaves the browser. Used now.
-- `apps-script.ts`: your Google account through a Google Apps Script web app (hourly sync, Gmail drafts, Calendar, Google Tasks). Ready to wire in once the script exists; chosen in Settings → Data source.
+- `apps-script.ts`: your Google account through your own Google Apps Script (`apps-script/Code.gs`: hourly sync, Gmail drafts, Calendar, Google Tasks). Set it up with [apps-script/README.md](apps-script/README.md), then paste the connect link in Settings → Data source.
 
 Both implement the same `Backend` interface (`types.ts`): `initial`, `sync`, `apply(op)`, `checkWaiting`. There is no send-email operation.
 

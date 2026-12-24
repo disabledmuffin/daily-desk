@@ -23,6 +23,7 @@ export function InboxView() {
   const [filter, setFilter] = useState<Filter>("all");
   const [panel, setPanel] = useState<Panel>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [events, setEvents] = useState<Record<string, EventForm>>({});
   if (!ws.hydrated) return null;
 
   const items = ws.data.inbox;
@@ -32,7 +33,7 @@ export function InboxView() {
   const handled = items.filter((m) => status(m) !== "open");
 
   function makeTodo(m: InboxItem) {
-    ws.addTodo({ title: m.kind === "reply" ? `Reply to ${m.from}: ${m.subject}` : m.needed.replace(/\.$/, ""), group: /bill|pay|\$/i.test(m.needed) ? "Money" : "Errands", due: m.deadline, source: `From email: ${m.subject}` });
+    ws.addTodo({ title: m.kind === "reply" ? `Reply to ${m.from}: ${m.subject}` : m.needed.replace(/\.$/, ""), group: pickGroup(/bill|pay|\$/i.test(m.needed) ? "Money" : "Errands", ws.data.todoGroups), due: m.deadline, source: `From email: ${m.subject}` });
     ws.setInboxStatus(m.id, "todo", `Made a to-do from “${m.subject}”`);
   }
   function toWaiting(m: InboxItem) {
@@ -44,10 +45,15 @@ export function InboxView() {
     ws.setInboxStatus(m.id, "drafted", `Marked “${m.subject}” as handled with a draft`);
     setPanel(null);
   }
+  const mainCalendar = ws.backend.kind === "demo" ? "Personal" : (ws.data.calendars[0] ?? "your calendar");
+  const formFor = (m: InboxItem) => events[m.id] ?? toForm(m.suggestedEvent!);
   function addEvent(m: InboxItem) {
-    const e = m.suggestedEvent!;
-    ws.addEvent({ id: `added-${m.id}`, title: e.title, start: e.start, end: e.end, location: e.location, calendar: "Personal" });
-    ws.setInboxStatus(m.id, "event-added", `Added “${e.title}” to your calendar (you approved it)`, "calendar");
+    const f = formFor(m);
+    const start = new Date(`${f.date}T${f.start}`);
+    const end = new Date(`${f.date}T${f.end}`);
+    if (!f.title.trim() || isNaN(+start) || isNaN(+end) || end <= start) return;
+    ws.addEvent({ id: `added-${m.id}`, title: f.title.trim(), start: start.toISOString(), end: end.toISOString(), location: f.location || undefined, calendar: mainCalendar });
+    ws.setInboxStatus(m.id, "event-added", `Added “${f.title.trim()}” to your calendar (you approved it)`, "calendar");
     setPanel(null);
   }
 
@@ -106,7 +112,7 @@ export function InboxView() {
                         <CalendarPlus size={16} aria-hidden="true" /> Add to calendar?
                       </Button>
                     )}
-                    {m.draft && (
+                    {m.draft !== undefined && (
                       <Button variant={m.suggestedEvent ? "soft" : "primary"} size="sm" onClick={() => setPanel(isOpen && panel?.kind === "draft" ? null : { id: m.id, kind: "draft" })} aria-expanded={isOpen && panel?.kind === "draft"}>
                         <PenLine size={16} aria-hidden="true" /> Draft reply
                       </Button>
@@ -120,16 +126,20 @@ export function InboxView() {
                     <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "dismissed", `Dismissed “${m.subject}”`)}>
                       <X size={16} aria-hidden="true" /> Dismiss
                     </Button>
+                    {m.link && (
+                      <a href={m.link} target="_blank" rel="noreferrer" className="inline-flex min-h-[40px] items-center gap-1 px-2 text-[14px] font-semibold text-primary">
+                        Open in Gmail <ExternalLink size={14} aria-hidden="true" />
+                      </a>
+                    )}
                   </div>
 
                   {isOpen && panel?.kind === "event" && m.suggestedEvent && (
                     <div className="mt-4 rounded-xl border border-line bg-bg p-4">
-                      <p className="text-[14px] text-muted">This event will be added to your Personal calendar:</p>
-                      <p className="mt-1 text-[17px] font-semibold">{m.suggestedEvent.title}</p>
-                      <p className="text-[15px]">
-                        {eventWhen(m.suggestedEvent.start, m.suggestedEvent.end)}
-                        {m.suggestedEvent.location && <span className="text-muted"> · {m.suggestedEvent.location}</span>}
+                      <p className="text-[14px] text-muted">
+                        {m.suggestedEvent.guessed ? "I couldn’t read the exact date or time from this email, so check these first. " : "Check the details. "}
+                        It goes on your {mainCalendar} calendar only when you tap Add event.
                       </p>
+                      <EventFields id={m.id} value={formFor(m)} onChange={(f) => setEvents((x) => ({ ...x, [m.id]: f }))} />
                       <div className="mt-3 flex gap-2">
                         <Button variant="primary" size="sm" onClick={() => addEvent(m)}>
                           <Check size={16} aria-hidden="true" /> Add event
@@ -206,9 +216,45 @@ export function InboxView() {
   );
 }
 
-function eventWhen(startIso: string, endIso: string) {
-  const s = new Date(startIso);
-  const e = new Date(endIso);
-  const d = (x: Date) => x.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-  return s.toDateString() === e.toDateString() ? `${d(s)}, ${formatClock(s)} – ${formatClock(e)}` : `${d(s)} ${formatClock(s)} → ${d(e)} ${formatClock(e)}`;
+type EventForm = { title: string; date: string; start: string; end: string; location: string };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+function toForm(e: NonNullable<InboxItem["suggestedEvent"]>): EventForm {
+  const s = new Date(e.start);
+  return { title: e.title, date: `${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}`, start: hhmm(s), end: hhmm(new Date(e.end)), location: e.location ?? "" };
+}
+
+function pickGroup(wanted: string, groups: string[]) {
+  return groups.includes(wanted) || groups.length === 0 ? wanted : groups[0];
+}
+
+function EventFields({ id, value, onChange }: { id: string; value: EventForm; onChange: (f: EventForm) => void }) {
+  const field = "mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-[16px]";
+  const set = (k: keyof EventForm) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <label className="col-span-2 text-[14px] text-muted md:col-span-4">
+        Title
+        <input id={`ev-title-${id}`} className={field} value={value.title} onChange={set("title")} />
+      </label>
+      <label className="col-span-2 text-[14px] text-muted">
+        Date
+        <input type="date" className={field} value={value.date} onChange={set("date")} />
+      </label>
+      <label className="text-[14px] text-muted">
+        Starts
+        <input type="time" className={field} value={value.start} onChange={set("start")} />
+      </label>
+      <label className="text-[14px] text-muted">
+        Ends
+        <input type="time" className={field} value={value.end} onChange={set("end")} />
+      </label>
+      <label className="col-span-2 text-[14px] text-muted md:col-span-4">
+        Where (optional)
+        <input className={field} value={value.location} onChange={set("location")} />
+      </label>
+    </div>
+  );
 }

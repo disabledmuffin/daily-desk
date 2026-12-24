@@ -1,0 +1,556 @@
+/**
+ * Daily Desk back end — runs in YOUR Google account as a Google Apps Script.
+ *
+ * What it does
+ *  - Every hour (and when the app asks), reads Gmail, Google Calendar and
+ *    Google Tasks, works out what needs you, and caches the result.
+ *  - Stores Waiting items, inbox decisions and a log in a private Google Sheet
+ *    called "Daily Desk data" in your Drive.
+ *  - Makes changes only when the app asks AND you confirmed them in the app:
+ *    adds calendar events, saves Gmail DRAFTS, adds/completes Google Tasks.
+ *  - It never sends email. There is no send code in this file.
+ *
+ * Security: the web app only answers requests that carry your private access
+ * key (made by setup() and stored in Script Properties). Keep the connect link
+ * to yourself; run rotateKey() to invalidate it at any time.
+ *
+ * Setup: see apps-script/README.md in the repo.
+ */
+
+var APP_URL = 'https://disabledmuffin.github.io/daily-desk/';
+var DAYS_AHEAD = 31;
+var INBOX_DAYS = 7;
+var CACHE_MAX_AGE_MIN = 15;
+
+// ---------------------------------------------------------------------------
+// Setup & maintenance (run these from the Apps Script editor)
+// ---------------------------------------------------------------------------
+
+/** Run once after deploying the web app. Creates the Sheet, key, hourly trigger and your connect link. */
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('KEY')) props.setProperty('KEY', newKey_());
+  var ss = sheet_();
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'hourlySync') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('hourlySync').timeBased().everyHours(1).create();
+  hourlySync();
+  var link = connectLink_();
+  var setupTab = tab_(ss, 'Setup', ['Daily Desk']);
+  setupTab.getRange('A2:A5').setValues([
+    ['Open this link once on each device (phone and computer) to connect the app:'],
+    [link],
+    ['Keep it private. To revoke it, run rotateKey() in the Apps Script editor and open the new link.'],
+    ['Last setup: ' + new Date()],
+  ]);
+  Logger.log('Sheet: ' + ss.getUrl());
+  Logger.log('Connect link (open on each device): ' + link);
+}
+
+/** Makes a new access key. Old connect links stop working. */
+function rotateKey() {
+  PropertiesService.getScriptProperties().setProperty('KEY', newKey_());
+  sheet_().getSheetByName('Setup').getRange('A3').setValue(connectLink_());
+  Logger.log('New connect link: ' + connectLink_());
+}
+
+/** Runs every hour from the trigger. */
+function hourlySync() {
+  buildSnapshot_(true);
+}
+
+// ---------------------------------------------------------------------------
+// Web app
+// ---------------------------------------------------------------------------
+
+function doGet() {
+  return ContentService.createTextOutput('Daily Desk is running. Open the app to use it.');
+}
+
+function doPost(e) {
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var key = PropertiesService.getScriptProperties().getProperty('KEY');
+    if (!key || req.key !== key) return json_({ ok: false, error: 'Not authorised. Open your connect link again.' });
+    switch (req.action) {
+      case 'sync':
+        return json_({ ok: true, data: buildSnapshot_(!!req.force) });
+      case 'apply':
+        applyOp_(req.op || {});
+        return json_({ ok: true });
+      case 'checkWaiting':
+        return json_({ ok: true, data: checkWaiting_(req.id) });
+      default:
+        return json_({ ok: false, error: 'Unknown action' });
+    }
+  } catch (err) {
+    console.error(err);
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot: everything the app shows
+// ---------------------------------------------------------------------------
+
+function buildSnapshot_(force) {
+  var ss = sheet_();
+  var cached = readCache_(ss);
+  if (!force && cached && minutesSince_(cached.syncedAt) < CACHE_MAX_AGE_MIN) return withLocal_(ss, cached);
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return cached ? withLocal_(ss, cached) : null;
+  try {
+    var now = new Date();
+    var cal = readCalendars_(now);
+    var tasks = readTasks_(now);
+    var snap = {
+      syncedAt: now.toISOString(),
+      calendars: cal.calendars,
+      calendarColors: cal.colors,
+      meetings: cal.meetings,
+      awayDays: cal.awayDays,
+      inbox: readInbox_(now),
+      todoGroups: tasks.groups,
+      todos: tasks.todos,
+    };
+    writeCache_(ss, snap);
+    return withLocal_(ss, snap);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Adds the Sheet-backed parts (always fresh) to a cached snapshot. */
+function withLocal_(ss, snap) {
+  var waiting = readWaiting_(ss);
+  var inboxStatus = readInboxStatus_(ss);
+  var today = isoDate_(new Date());
+  var plan = buildPlan(snap.todos, today);
+  var dayAgo = Date.now() - 24 * 3600 * 1000;
+  var weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  return Object.assign({}, snap, {
+    waiting: waiting,
+    inboxStatus: inboxStatus,
+    plan: plan,
+    review: {
+      newMatters: snap.inbox.filter(function (m) { return new Date(m.receivedAt).getTime() > dayAgo && !inboxStatus[m.id]; }).length,
+      resolved: waiting.filter(function (w) { return w.status === 'resolved' && w.resolvedAt && new Date(w.resolvedAt).getTime() > weekAgo; }).length,
+      awaitingReply: waiting.filter(function (w) { return w.status === 'waiting'; }).length,
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Calendar
+// ---------------------------------------------------------------------------
+
+function readCalendars_(now) {
+  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var end = new Date(start.getTime() + DAYS_AHEAD * 24 * 3600 * 1000);
+  var defaultId = CalendarApp.getDefaultCalendar().getId();
+  var calendars = CalendarApp.getAllCalendars().filter(function (c) { return !c.isHidden(); });
+  // Your main calendar first: the app adds approved events there.
+  calendars.sort(function (a, b) { return (b.getId() === defaultId) - (a.getId() === defaultId); });
+  var meetings = [];
+  var allDay = [];
+  var colors = {};
+  calendars.forEach(function (c) {
+    var name = c.getName();
+    colors[name] = c.getColor();
+    c.getEvents(start, end).forEach(function (ev) {
+      var s = ev.isAllDayEvent() ? ev.getAllDayStartDate() : ev.getStartTime();
+      var e = ev.isAllDayEvent() ? ev.getAllDayEndDate() : ev.getEndTime();
+      var item = {
+        id: ev.getId() + '@' + s.getTime(),
+        title: ev.getTitle() || '(No title)',
+        start: s.toISOString(),
+        end: e.toISOString(),
+        location: ev.getLocation() || undefined,
+        calendar: name,
+        allDay: ev.isAllDayEvent() || undefined,
+      };
+      meetings.push(item);
+      if (ev.isAllDayEvent()) allDay.push({ title: item.title, start: s, end: e });
+    });
+  });
+  meetings.sort(function (a, b) { return a.start < b.start ? -1 : 1; });
+  return { calendars: calendars.map(function (c) { return c.getName(); }), colors: colors, meetings: meetings, awayDays: awayDays(allDay) };
+}
+
+// ---------------------------------------------------------------------------
+// Gmail
+// ---------------------------------------------------------------------------
+
+function readInbox_(now) {
+  var me = Session.getEffectiveUser().getEmail().toLowerCase();
+  var query = 'in:inbox newer_than:' + INBOX_DAYS + 'd -category:promotions -category:social -category:forums';
+  var threads = GmailApp.search(query, 0, 50);
+  var out = [];
+  threads.forEach(function (t) {
+    var msgs = t.getMessages();
+    var last = msgs[msgs.length - 1];
+    var from = last.getFrom();
+    var item = classifyEmail({
+      from: from,
+      to: last.getTo() + ',' + last.getCc(),
+      subject: last.getSubject(),
+      body: last.getPlainBody().slice(0, 3000),
+      me: me,
+      lastFromMe: from.toLowerCase().indexOf(me) >= 0,
+      important: t.isImportant(),
+    });
+    if (!item) return;
+    out.push(Object.assign(item, {
+      id: last.getId(),
+      threadId: t.getId(),
+      from: displayName(from),
+      subject: last.getSubject() || '(No subject)',
+      receivedAt: last.getDate().toISOString(),
+      link: 'https://mail.google.com/mail/u/0/#all/' + t.getId(),
+    }));
+    if (item.kind === 'event') item.suggestedEvent = guessEvent(last.getSubject(), last.getPlainBody().slice(0, 3000), now);
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Google Tasks (each task list is a To-do group)
+// ---------------------------------------------------------------------------
+
+function readTasks_(now) {
+  var lists = (Tasks.Tasklists.list({ maxResults: 100 }).items || []);
+  var weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString();
+  var todos = [];
+  lists.forEach(function (l) {
+    var pageToken;
+    do {
+      var res = Tasks.Tasks.list(l.id, { showCompleted: true, showHidden: true, maxResults: 100, pageToken: pageToken });
+      (res.items || []).forEach(function (t) {
+        if (!t.title) return;
+        var done = t.status === 'completed';
+        if (done && (!t.completed || t.completed < weekAgo)) return;
+        todos.push({
+          id: l.id + ':' + t.id,
+          title: t.title,
+          group: l.title,
+          due: t.due ? t.due.slice(0, 10) : undefined,
+          done: done,
+          source: t.notes ? t.notes.split('\n')[0].slice(0, 120) : undefined,
+          syncedAt: now.toISOString(),
+        });
+      });
+      pageToken = res.nextPageToken;
+    } while (pageToken);
+  });
+  return { groups: lists.map(function (l) { return l.title; }), todos: todos };
+}
+
+// ---------------------------------------------------------------------------
+// Changes the app asks for (each one already confirmed by you in the app)
+// ---------------------------------------------------------------------------
+
+function applyOp_(op) {
+  var ss = sheet_();
+  switch (op.type) {
+    case 'addEvent': {
+      var ev = op.event;
+      var opts = ev.location ? { location: ev.location } : {};
+      CalendarApp.getDefaultCalendar().createEvent(ev.title, new Date(ev.start), new Date(ev.end), opts);
+      log_(ss, 'calendar', 'Added event: ' + ev.title);
+      break;
+    }
+    case 'saveDraft': {
+      // Drafts only. Daily Desk never sends.
+      var id = String(op.messageId || '');
+      if (id.indexOf('waiting:') === 0) {
+        var w = findWaiting_(ss, id.slice(8));
+        if (w && w.threadId) {
+          var msgs = GmailApp.getThreadById(w.threadId).getMessages();
+          msgs[msgs.length - 1].createDraftReply(op.body);
+        } else {
+          GmailApp.createDraft('', 'Following up: ' + (w ? w.what : ''), op.body);
+        }
+      } else {
+        GmailApp.getMessageById(id).createDraftReply(op.body);
+      }
+      log_(ss, 'draft', 'Saved a draft (not sent)');
+      break;
+    }
+    case 'setInboxStatus':
+      upsert_(tab_(ss, 'Inbox', ['messageId', 'status', 'updatedAt']), op.messageId, [op.messageId, op.status, new Date().toISOString()]);
+      break;
+    case 'addTodo': {
+      var lists = Tasks.Tasklists.list({ maxResults: 100 }).items || [];
+      var list = lists.filter(function (l) { return l.title === op.todo.group; })[0] || lists[0];
+      var task = { title: op.todo.title };
+      if (op.todo.due) task.due = op.todo.due + 'T00:00:00.000Z';
+      if (op.todo.source) task.notes = op.todo.source;
+      Tasks.Tasks.insert(task, list.id);
+      buildSnapshot_(true);
+      break;
+    }
+    case 'updateTodo': {
+      var parts = String(op.id).split(':');
+      if (parts.length !== 2) break; // not synced yet; next sync reconciles
+      var patch = {};
+      if ('done' in op.patch) patch.status = op.patch.done ? 'completed' : 'needsAction';
+      if (op.patch.title) patch.title = op.patch.title;
+      if (op.patch.due) patch.due = op.patch.due + 'T00:00:00.000Z';
+      Tasks.Tasks.patch(patch, parts[0], parts[1]);
+      break;
+    }
+    case 'addWaiting':
+      upsert_(waitingTab_(ss), op.item.id, waitingRow_(op.item));
+      break;
+    case 'updateWaiting': {
+      var cur = findWaiting_(ss, op.id);
+      if (!cur) break;
+      var next = Object.assign({}, cur, op.patch);
+      if (op.patch.status === 'resolved' && !cur.resolvedAt) next.resolvedAt = new Date().toISOString();
+      upsert_(waitingTab_(ss), op.id, waitingRow_(next));
+      break;
+    }
+    default:
+      throw new Error('Unknown change: ' + op.type);
+  }
+}
+
+function checkWaiting_(id) {
+  var ss = sheet_();
+  var w = findWaiting_(ss, id);
+  if (!w) return { resolved: false, evidence: 'Not found.' };
+  var me = Session.getEffectiveUser().getEmail().toLowerCase();
+  var since = new Date(w.since + 'T00:00:00');
+  if (w.threadId) {
+    var msgs = GmailApp.getThreadById(w.threadId).getMessages();
+    var reply = msgs.filter(function (m) { return m.getDate() > since && m.getFrom().toLowerCase().indexOf(me) < 0; }).pop();
+    if (reply) {
+      return { resolved: true, evidence: displayName(reply.getFrom()) + ' replied on ' + Utilities.formatDate(reply.getDate(), Session.getScriptTimeZone(), 'EEE MMM d') + ': “' + reply.getPlainBody().slice(0, 140).replace(/\s+/g, ' ').trim() + '”' };
+    }
+    return { resolved: false, evidence: 'No reply in the thread since ' + w.since + '.' };
+  }
+  var hits = GmailApp.search('"' + w.who.replace(/"/g, '') + '" after:' + w.since.replace(/-/g, '/'), 0, 3);
+  if (hits.length) {
+    var m = hits[0].getMessages().pop();
+    return { resolved: false, evidence: 'Possible update: “' + m.getSubject() + '” from ' + displayName(m.getFrom()) + ' on ' + Utilities.formatDate(m.getDate(), Session.getScriptTimeZone(), 'EEE MMM d') + '. Tap “Got it” if that settles it.' };
+  }
+  return { resolved: false, evidence: 'Nothing from ' + w.who + ' since ' + w.since + '.' };
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers (also unit-tested in the repo: apps-script/logic.test.mjs)
+// ---------------------------------------------------------------------------
+
+var PATTERNS = {
+  delivery: /\b(shipped|out for delivery|has been delivered|was delivered|tracking number|track your (package|order)|your package|on its way|order (update|status))\b/i,
+  event: /\b(flight|boarding pass|itinerary|hotel|reservation|booking confirm|your booking|check-in|appointment|confirmation number|reservation number)\b/i,
+  action: /\b(bill|payment (is )?due|amount due|invoice|due date|renew(al)?|expir(es|ing)|rsvp|please confirm|confirm your|sign (the|your)|signature required|action required|verify your)\b/i,
+  machine: /(no-?reply|do-?not-?reply|notifications?@|mailer-daemon|newsletter|news@|info@|marketing|updates?@)/i,
+  away: /\b(away|ooo|out of office|vacation|holiday|pto)\b/i,
+};
+
+/** Decides whether an email needs you. Returns {kind, needed, reason, draft?} or null. */
+function classifyEmail(m) {
+  if (m.lastFromMe) return null; // you already replied
+  var text = m.subject + '\n' + m.body;
+  if (PATTERNS.delivery.test(text)) return null; // Tim: no delivery updates
+  var machine = PATTERNS.machine.test(m.from);
+  if (PATTERNS.event.test(text)) {
+    return { kind: 'event', needed: 'Looks like a booking or appointment. Check the date and add it to your calendar.', reason: 'Mentions a booking, flight or appointment' };
+  }
+  if (PATTERNS.action.test(text)) {
+    return { kind: 'action', needed: firstSentence(m.body) || m.subject, reason: 'Asks you to pay, renew, confirm or sign something' };
+  }
+  var toMe = (m.to || '').toLowerCase().indexOf(m.me) >= 0;
+  var asks = /\?/.test(m.body.slice(0, 1500));
+  if (!machine && toMe && asks) {
+    return { kind: 'reply', needed: firstQuestion(m.body) || 'Asks you a question', reason: 'A direct question to you, not answered yet', draft: '' };
+  }
+  if (!machine && m.important && toMe) {
+    return { kind: 'reply', needed: firstSentence(m.body) || m.subject, reason: 'Gmail marked it important and you haven’t replied', draft: '' };
+  }
+  return null;
+}
+
+var MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * Best guess at the event in a booking email: the first future date like
+ * "Jan 12", "January 12, 2027" or "1/12/2027", plus a time like "3:30 PM" near it.
+ * Always shown to you as editable before anything is added.
+ */
+function guessEvent(subject, body, now) {
+  var text = subject + '\n' + body;
+  var date = null;
+  var idx = -1;
+  var re = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/gi;
+  var m;
+  while ((m = re.exec(text))) {
+    var y = m[3] ? +m[3] : now.getFullYear();
+    var d = new Date(y, MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), +m[2]);
+    if (!m[3] && d < new Date(now.getFullYear(), now.getMonth(), now.getDate())) d.setFullYear(y + 1);
+    if (d >= new Date(now.getFullYear(), now.getMonth(), now.getDate())) { date = d; idx = m.index; break; }
+  }
+  if (!date) {
+    var n = /\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/.exec(text);
+    if (n) { date = new Date(n[3].length === 2 ? 2000 + +n[3] : +n[3], +n[1] - 1, +n[2]); idx = n.index; }
+  }
+  var hasDate = !!date;
+  if (!date) date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  var after = idx >= 0 ? text.slice(idx, idx + 200) : text;
+  var t = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i.exec(after);
+  var h = 9, min = 0;
+  if (t) { h = (+t[1] % 12) + (t[3].toLowerCase() === 'p' ? 12 : 0); min = t[2] ? +t[2] : 0; }
+  var start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, min);
+  var end = new Date(start.getTime() + 60 * 60000);
+  var title = String(subject || 'Event').replace(/^(re|fwd?):\s*/i, '').replace(/\b(your|booking|reservation|confirmation|confirmed|itinerary)\b[:\s-]*/gi, ' ').replace(/\s+/g, ' ').trim() || 'Event';
+  return { title: title, start: start.toISOString(), end: end.toISOString(), guessed: !(hasDate && t) };
+}
+
+/** All-day events that look like time away → list of YYYY-MM-DD. End date is exclusive. */
+function awayDays(allDayEvents) {
+  var days = {};
+  allDayEvents.forEach(function (e) {
+    if (!PATTERNS.away.test(e.title)) return;
+    for (var d = new Date(e.start); d < e.end; d.setDate(d.getDate() + 1)) days[isoDate_(d)] = true;
+  });
+  return Object.keys(days).sort();
+}
+
+/** Plan today = open to-dos due today or earlier, overdue first. */
+function buildPlan(todos, todayIso) {
+  return todos
+    .filter(function (t) { return t.due && t.due <= todayIso; })
+    .sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; })
+    .map(function (t) {
+      return { id: t.id, title: t.title, estimateMin: 0, reason: t.due < todayIso ? 'Overdue since ' + t.due + ' · ' + t.group : 'Due today · ' + t.group, done: t.done };
+    });
+}
+
+function displayName(from) {
+  var m = String(from).match(/^\s*"?([^"<]+?)"?\s*</);
+  return m ? m[1].trim() : String(from).replace(/[<>]/g, '').trim();
+}
+
+function firstSentence(body) {
+  var s = String(body || '').replace(/\s+/g, ' ').trim().match(/^(.{10,160}?[.!?])(\s|$)/);
+  return s ? s[1] : String(body || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+}
+
+function firstQuestion(body) {
+  var q = String(body || '').replace(/\s+/g, ' ').match(/([^.!?]{8,160}\?)/);
+  return q ? q[1].trim() : '';
+}
+
+function isoDate_(d) {
+  var y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
+  return y + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+}
+
+function minutesSince_(iso) {
+  return (Date.now() - new Date(iso).getTime()) / 60000;
+}
+
+// ---------------------------------------------------------------------------
+// Sheet storage
+// ---------------------------------------------------------------------------
+
+function sheet_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('SHEET_ID');
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch (e) { /* deleted: make a new one */ }
+  }
+  var ss = SpreadsheetApp.create('Daily Desk data');
+  props.setProperty('SHEET_ID', ss.getId());
+  waitingTab_(ss);
+  tab_(ss, 'Inbox', ['messageId', 'status', 'updatedAt']);
+  tab_(ss, 'Log', ['at', 'type', 'text']);
+  tab_(ss, 'Cache', ['snapshot (managed by Daily Desk, do not edit)']);
+  var first = ss.getSheetByName('Sheet1');
+  if (first && ss.getSheets().length > 1) ss.deleteSheet(first);
+  return ss;
+}
+
+function tab_(ss, name, header) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+var WAITING_COLS = ['id', 'who', 'what', 'since', 'expectedBy', 'status', 'evidence', 'threadId', 'resolvedAt'];
+function waitingTab_(ss) { return tab_(ss, 'Waiting', WAITING_COLS); }
+function waitingRow_(w) { return WAITING_COLS.map(function (k) { return w[k] == null ? '' : String(w[k]); }); }
+
+function readWaiting_(ss) {
+  var rows = waitingTab_(ss).getDataRange().getDisplayValues().slice(1);
+  return rows.filter(function (r) { return r[0]; }).map(function (r) {
+    var w = {};
+    WAITING_COLS.forEach(function (k, i) { if (r[i] !== '') w[k] = r[i]; });
+    return w;
+  });
+}
+
+function findWaiting_(ss, id) {
+  return readWaiting_(ss).filter(function (w) { return w.id === id; })[0] || null;
+}
+
+function readInboxStatus_(ss) {
+  var out = {};
+  tab_(ss, 'Inbox', ['messageId', 'status', 'updatedAt']).getDataRange().getDisplayValues().slice(1).forEach(function (r) { if (r[0]) out[r[0]] = r[1]; });
+  return out;
+}
+
+function upsert_(sh, id, row) {
+  var ids = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getDisplayValues().map(function (r) { return r[0]; });
+  var at = ids.indexOf(String(id));
+  if (at > 0) sh.getRange(at + 1, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+
+function log_(ss, type, text) {
+  tab_(ss, 'Log', ['at', 'type', 'text']).appendRow([new Date().toISOString(), type, text]);
+}
+
+// The cached snapshot is split over cells (a cell holds at most 50,000 characters).
+function writeCache_(ss, snap) {
+  var sh = tab_(ss, 'Cache', ['snapshot (managed by Daily Desk, do not edit)']);
+  var s = JSON.stringify(snap);
+  var chunks = [];
+  for (var i = 0; i < s.length; i += 45000) chunks.push([s.slice(i, i + 45000)]);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).clearContent();
+  if (chunks.length) sh.getRange(2, 1, chunks.length, 1).setValues(chunks);
+}
+
+function readCache_(ss) {
+  var sh = ss.getSheetByName('Cache');
+  if (!sh || sh.getLastRow() < 2) return null;
+  try {
+    return JSON.parse(sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return r[0]; }).join(''));
+  } catch (e) {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+function connectLink_() {
+  var url = ScriptApp.getService().getUrl();
+  if (!url) throw new Error('Deploy the web app first (Deploy → New deployment → Web app), then run setup again.');
+  var payload = Utilities.base64EncodeWebSafe(JSON.stringify({ u: url, k: PropertiesService.getScriptProperties().getProperty('KEY') }));
+  return APP_URL + 'settings/?connect=' + payload;
+}
+
+function newKey_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}

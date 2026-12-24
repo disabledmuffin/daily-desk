@@ -8,6 +8,7 @@ export type Meeting = {
   location?: string;
   attendees?: string[];
   calendar?: string; // which Google calendar it comes from
+  allDay?: boolean;
 };
 
 export type PlanTask = {
@@ -51,7 +52,8 @@ export type InboxItem = {
   reason: string; // why it was flagged
   deadline?: string; // YYYY-MM-DD
   /** For flights, hotels, appointments: the calendar event we'd suggest. */
-  suggestedEvent?: { title: string; start: string; end: string; location?: string };
+  suggestedEvent?: { title: string; start: string; end: string; location?: string; guessed?: boolean };
+  link?: string; // open the thread in Gmail
   draft?: string; // suggested reply text
 };
 
@@ -77,6 +79,8 @@ export type WaitingItem = {
   expectedBy?: string; // YYYY-MM-DD
   status: "waiting" | "resolved";
   evidence?: string;
+  threadId?: string; // Gmail thread to watch for a reply
+  resolvedAt?: string;
 };
 
 export type Conflict = { id: string; kind: "clash" | "away"; text: string; date: string };
@@ -84,7 +88,8 @@ export type Conflict = { id: string; kind: "clash" | "away"; text: string; date:
 export type Theme = "light" | "dark" | "system";
 export type Automation = "suggest" | "prepare" | "proactive";
 
-export type DataSource = { kind: "demo" } | { kind: "apps-script"; url: string };
+/** key = private access key from your Apps Script (in the connect link). */
+export type DataSource = { kind: "demo" } | { kind: "apps-script"; url: string; key: string };
 
 export type Settings = {
   theme: Theme;

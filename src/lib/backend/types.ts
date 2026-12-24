@@ -8,6 +8,7 @@ import type { InboxItem, InboxStatus, Meeting, PlanTask, ReviewStats, Todo, Wait
 export type RemoteSnapshot = {
   syncedAt: string; // ISO
   calendars: string[];
+  calendarColors?: Record<string, string>; // from Google
   meetings: Meeting[];
   awayDays: string[]; // YYYY-MM-DD
   inbox: InboxItem[];

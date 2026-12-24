@@ -4,11 +4,12 @@
 // active backend (demo now, Apps Script later; see lib/backend). Local state
 // is cached in localStorage so the app opens instantly and works offline.
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { appsScriptBackend } from "./backend/apps-script";
 import { demoBackend } from "./backend/demo";
 import type { Backend, RemoteSnapshot, WaitingFinding, WriteOp } from "./backend/types";
 import { findConflicts } from "./conflicts";
 import { isoDate, startOfDay } from "./time";
-import type { Conflict, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
+import type { Conflict, DataSource, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
 
 export type HistoryType = "task" | "todo" | "inbox" | "draft" | "calendar" | "waiting" | "assistant" | "settings";
 export type HistoryEntry = { id: string; at: string; type: HistoryType; text: string };
@@ -19,6 +20,7 @@ type Snapshot = {
   history: HistoryEntry[];
   settings: Settings;
   syncError?: string;
+  syncing?: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -29,14 +31,24 @@ export const DEFAULT_SETTINGS: Settings = {
   automation: "prepare",
 };
 
+/** Colours for the demo calendars; real calendars use their Google colour. */
+const CAL_COLOR: Record<string, string> = {
+  Personal: "var(--cal-personal)",
+  Family: "var(--cal-family)",
+  Work: "var(--cal-work)",
+};
+
 const KEY = "daily-desk:v3";
 const todayKey = () => new Date().toDateString();
 
-/** The backend for the chosen data source. Apps Script is wired in once it's set up. */
+/** The backend for the chosen data source. */
+let cachedBackend: { key: string; backend: Backend } | null = null;
 function backendFor(settings: Settings): Backend {
-  // settings.dataSource.kind === "apps-script" → appsScriptBackend(...) after Google sign-in exists.
-  void settings;
-  return demoBackend;
+  const ds = settings.dataSource;
+  if (ds.kind !== "apps-script") return demoBackend;
+  const key = ds.url + "|" + ds.key;
+  if (cachedBackend?.key !== key) cachedBackend = { key, backend: appsScriptBackend(ds) };
+  return cachedBackend.backend;
 }
 
 const fresh = (settings: Settings = DEFAULT_SETTINGS): Snapshot => ({
@@ -58,7 +70,7 @@ function read(): Snapshot {
     const p = JSON.parse(localStorage.getItem(KEY) ?? "null") as Snapshot | null;
     if (p?.data) {
       const settings = { ...DEFAULT_SETTINGS, ...p.settings };
-      s = { ...p, settings };
+      s = { ...p, settings, syncing: false };
       if (p.day !== todayKey()) {
         // New day: the demo re-seeds its dates; a live backend refreshes on sync.
         const seeded = backendFor(settings).initial(new Date());
@@ -114,6 +126,8 @@ type Actions = {
   updateWaiting: (id: string, patch: Partial<WaitingItem>, note: string) => void;
   checkWaiting: (item: WaitingItem) => Promise<WaitingFinding>;
   updateSettings: (patch: Partial<Settings>, note: string) => void;
+  /** Switch data source (connect link or back to demo) and sync. */
+  setDataSource: (ds: DataSource, note: string) => void;
   syncNow: () => Promise<void>;
   resetDemo: () => void;
 };
@@ -126,6 +140,8 @@ type WorkspaceState = Snapshot &
     counts: NavCounts;
     isAway: (d: Date) => boolean;
     calendarVisible: (name: string) => boolean;
+    calendarColor: (name: string) => string;
+    syncing: boolean;
     hydrated: boolean;
   };
 
@@ -141,9 +157,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [s.settings.theme]);
 
   const actions = useMemo<Actions>(() => {
+    let inflight: Promise<void> | null = null;
+    const sync = () =>
+      (inflight ??= (async () => {
+        const backend = backendFor(read().settings);
+        if (backend.kind !== "demo") write((x) => ({ ...x, syncing: true }));
+        try {
+          const fresh = await backend.sync(new Date());
+          if (backendFor(read().settings) !== backend) return; // switched mid-sync
+          write((x) => ({ ...x, data: fresh ?? { ...x.data, syncedAt: new Date().toISOString() }, syncError: undefined, syncing: false }));
+        } catch (e) {
+          write((x) => ({ ...x, syncError: e instanceof Error ? e.message : String(e), syncing: false }));
+        } finally {
+          inflight = null;
+        }
+      })());
     const push = (op: WriteOp) => {
-      backendFor(read().settings)
+      const backend = backendFor(read().settings);
+      backend
         .apply(op)
+        .then(() => {
+          // New Google Tasks get their real ids on the next sync.
+          if (op.type === "addTodo" && backend.kind === "apps-script") void sync();
+        })
         .catch((e: unknown) => write((x) => ({ ...x, syncError: e instanceof Error ? e.message : String(e) })));
     };
     const log = (type: HistoryType, text: string) =>
@@ -156,7 +192,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const t = read().data.plan.find((x) => x.id === id);
         if (!t) return;
         log("task", `${t.done ? "Reopened" : "Completed"} “${t.title}”`);
-        data((d) => ({ ...d, plan: d.plan.map((p) => (p.id === id ? { ...p, done: !p.done } : p)) }));
+        // Plan items made from to-dos share their id: tick both, and Google Tasks.
+        const linked = read().data.todos.some((x) => x.id === id);
+        data((d) => ({ ...d, plan: d.plan.map((p) => (p.id === id ? { ...p, done: !p.done } : p)), todos: d.todos.map((x) => (x.id === id ? { ...x, done: !t.done } : x)) }));
+        if (linked) push({ type: "updateTodo", id, patch: { done: !t.done } });
       },
       moveTask: (id, toIndex) =>
         data((d) => {
@@ -190,7 +229,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleTodo: (id) => {
         const t = read().data.todos.find((x) => x.id === id);
         if (!t) return;
-        data((d) => ({ ...d, todos: d.todos.map((x) => (x.id === id ? { ...x, done: !x.done } : x)) }));
+        data((d) => ({ ...d, todos: d.todos.map((x) => (x.id === id ? { ...x, done: !x.done } : x)), plan: d.plan.map((p) => (p.id === id ? { ...p, done: !t.done } : p)) }));
         push({ type: "updateTodo", id, patch: { done: !t.done } });
         log("todo", `${t.done ? "Reopened" : "Completed"} to-do “${t.title}”`);
       },
@@ -210,14 +249,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         write((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
         log("settings", note);
       },
-      syncNow: async () => {
-        try {
-          const fresh = await backendFor(read().settings).sync(new Date());
-          write((x) => ({ ...x, data: fresh ?? { ...x.data, syncedAt: new Date().toISOString() }, syncError: undefined }));
-        } catch (e) {
-          write((x) => ({ ...x, syncError: e instanceof Error ? e.message : String(e) }));
-        }
+      setDataSource: (ds, note) => {
+        const settings = { ...read().settings, dataSource: ds };
+        write((x) => ({ ...x, settings, data: backendFor(settings).initial(new Date()), syncError: undefined }));
+        log("settings", note);
+        void sync();
       },
+      syncNow: sync,
       resetDemo: () => {
         try {
           localStorage.removeItem(KEY);
@@ -241,6 +279,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const isAway = useCallback((d: Date) => s.data.awayDays.includes(isoDate(d)), [s.data.awayDays]);
   const calendarVisible = useCallback((name: string) => s.settings.calendars[name] !== false, [s.settings.calendars]);
+  const calendarColor = useCallback((name: string) => CAL_COLOR[name] ?? s.data.calendarColors?.[name] ?? "var(--primary)", [s.data.calendarColors]);
 
   const derived = useMemo(() => {
     if (!hydrated) return { meetings: [] as Meeting[], conflicts: [] as Conflict[], counts: { inbox: 0, calendar: 0, waiting: 0 } };
@@ -254,8 +293,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [hydrated, s.data, calendarVisible, isAway]);
 
   const value = useMemo<WorkspaceState>(
-    () => ({ ...s, ...actions, ...derived, backend: { kind: backend.kind, label: backend.label }, isAway, calendarVisible, hydrated }),
-    [s, actions, derived, backend.kind, backend.label, isAway, calendarVisible, hydrated],
+    () => ({ ...s, ...actions, ...derived, backend: { kind: backend.kind, label: backend.label }, isAway, calendarVisible, calendarColor, syncing: !!s.syncing, hydrated }),
+    [s, actions, derived, backend.kind, backend.label, isAway, calendarVisible, calendarColor, hydrated],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

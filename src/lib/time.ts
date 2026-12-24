@@ -31,10 +31,17 @@ export function sameDay(a: Date, b: Date): boolean {
   return isoDate(a) === isoDate(b);
 }
 
+/** Events on a day. All-day events that span several days show on each of them, first. */
 export function meetingsOn(meetings: Meeting[], day: Date): Meeting[] {
+  const t = +startOfDay(day);
   return meetings
-    .filter((m) => sameDay(new Date(m.start), day))
-    .sort((a, b) => +new Date(a.start) - +new Date(b.start));
+    .filter((m) => (m.allDay ? +startOfDay(new Date(m.start)) <= t && t < +new Date(m.end) : sameDay(new Date(m.start), day)))
+    .sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || +new Date(a.start) - +new Date(b.start));
+}
+
+/** "All day" or the start time. */
+export function startLabel(m: Meeting): string {
+  return m.allDay ? "All day" : formatClock(new Date(m.start));
 }
 
 export function formatDuration(min: number): string {

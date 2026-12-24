@@ -1,19 +1,39 @@
-// Apps Script backend (not switched on yet). When Tim sets it up, Settings
-// stores the web-app URL and this backend takes over from the demo.
-// Protocol: POST text/plain JSON { action, idToken, ... } to the web app URL
+// Apps Script backend: your own Google Apps Script (apps-script/Code.gs) reads
+// Gmail, Calendar and Google Tasks and keeps a private Sheet. The app talks to
+// it with a private key that arrives in your one-time connect link.
+// Protocol: POST text/plain JSON { action, key, ... } to the web app URL
 // (text/plain avoids a CORS preflight, which Apps Script can't answer).
-// The script checks the Google ID token belongs to Tim before doing anything.
 import type { Backend, RemoteSnapshot, WaitingFinding, WriteOp } from "./types";
 import type { WaitingItem } from "../types";
 
-export function appsScriptBackend(opts: { url: string; getIdToken: () => Promise<string>; cached: RemoteSnapshot }): Backend {
+export const EMPTY_SNAPSHOT: RemoteSnapshot = {
+  syncedAt: new Date(0).toISOString(),
+  calendars: [],
+  meetings: [],
+  awayDays: [],
+  inbox: [],
+  inboxStatus: {},
+  todoGroups: [],
+  todos: [],
+  waiting: [],
+  plan: [],
+  review: { newMatters: 0, resolved: 0, awaitingReply: 0 },
+};
+
+export function appsScriptBackend(opts: { url: string; key: string }): Backend {
   async function call<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
-    const res = await fetch(opts.url, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, idToken: await opts.getIdToken(), ...body }),
-    });
-    if (!res.ok) throw new Error(`Apps Script ${action} failed: ${res.status}`);
+    let res: Response;
+    try {
+      res = await fetch(opts.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action, key: opts.key, ...body }),
+        redirect: "follow",
+      });
+    } catch {
+      throw new Error("Couldn’t reach your Apps Script. Check your connection.");
+    }
+    if (!res.ok) throw new Error(`Apps Script ${action} failed (${res.status})`);
     const json = (await res.json()) as { ok: boolean; data?: T; error?: string };
     if (!json.ok) throw new Error(json.error ?? `Apps Script ${action} failed`);
     return json.data as T;
@@ -21,9 +41,21 @@ export function appsScriptBackend(opts: { url: string; getIdToken: () => Promise
   return {
     kind: "apps-script",
     label: "Your Google account",
-    initial: () => opts.cached,
+    initial: () => EMPTY_SNAPSHOT,
     sync: () => call<RemoteSnapshot>("sync"),
     apply: (op: WriteOp) => call<void>("apply", { op }),
     checkWaiting: (item: WaitingItem) => call<WaitingFinding>("checkWaiting", { id: item.id }),
   };
+}
+
+/** Reads a connect link payload (base64url JSON {u, k}). Returns null if it isn't one. */
+export function parseConnect(payload: string): { url: string; key: string } | null {
+  try {
+    const b64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const { u, k } = JSON.parse(atob(b64 + "===".slice((b64.length + 3) % 4))) as { u?: string; k?: string };
+    if (typeof u !== "string" || typeof k !== "string" || !/^https:\/\/script\.google\.com\//.test(u) || k.length < 20) return null;
+    return { url: u, key: k };
+  } catch {
+    return null;
+  }
 }

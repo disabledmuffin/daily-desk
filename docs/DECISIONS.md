@@ -74,3 +74,13 @@ Tim chose **Google Apps Script + a home-screen app**. He didn't want new account
 - The app now goes through a data-source layer (`src/lib/backend/`). The demo backend is the active one.
 - The Apps Script backend implements the same interface and is selected under Settings → Data source once the script exists.
 - The app is a static export that runs without any server: offline, installable, and hosted from a sub-folder. It is ready for GitHub Pages whenever Tim wants it online.
+
+## Google connection (2026-12-24)
+
+- Back end is `apps-script/Code.gs`, deployed by Tim in his own account (steps in `apps-script/README.md`).
+- **No Google Cloud project or OAuth client.** The web app runs as Tim with access "Anyone"; every request must carry a 64-character private key created by `setup()` and stored in Script Properties. The app gets it from a one-time connect link (Setup tab of the "Daily Desk data" Sheet). `rotateKey()` revokes it. *Guess:* this is simpler than Google Sign-In and safe enough for one person; revisit if more people use it.
+- To-do groups = Google Tasks lists (two-way: tick/add in either place).
+- Plan today = open to-dos due today or overdue, overdue first (no time estimates until the Claude step).
+- Inbox triage is rule-based for now (questions to you, bills/renewals/confirmations, bookings; deliveries and newsletters skipped). Booking dates are guessed from the email and always shown editable before an event is added. Claude replaces the rules and writes reply drafts in the next step.
+- Waiting items live in the Sheet. "Check status" looks for a reply in the linked Gmail thread.
+- Away days = all-day events with Vacation, Away, OOO, PTO or Holiday in the title.

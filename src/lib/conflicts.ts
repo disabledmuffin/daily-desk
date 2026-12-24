@@ -7,7 +7,8 @@ import { formatClock, isoDate } from "./time";
  */
 export function findConflicts(meetings: Meeting[], isAway: (d: Date) => boolean): Conflict[] {
   const out: Conflict[] = [];
-  const sorted = [...meetings].sort((a, b) => +new Date(a.start) - +new Date(b.start));
+  // All-day items (birthdays, trips, "Vacation") never clash with timed events.
+  const sorted = meetings.filter((m) => !m.allDay).sort((a, b) => +new Date(a.start) - +new Date(b.start));
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i];
     for (let j = i + 1; j < sorted.length; j++) {
