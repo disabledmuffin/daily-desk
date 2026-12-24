@@ -1,0 +1,95 @@
+// Shared domain types. Phase 1 uses demo data only; later phases fill these from Google + Postgres.
+
+export type Meeting = {
+  id: string;
+  title: string;
+  start: string; // ISO date-time
+  end: string; // ISO date-time
+  location?: string;
+  attendees?: string[];
+  calendar?: string; // which Google calendar it comes from
+};
+
+export type PlanTask = {
+  id: string;
+  title: string;
+  estimateMin: number;
+  reason: string; // "Explain why" (spec §2.2)
+  done: boolean;
+};
+
+export type DayFlag = "away" | "deadline" | "travel";
+
+export type DaySummary = {
+  date: string; // YYYY-MM-DD
+  meetingCount: number;
+  flags: DayFlag[];
+  note?: string;
+};
+
+export type ReviewStats = {
+  newMatters: number;
+  resolved: number;
+  awaitingReply: number;
+};
+
+export type NavCounts = {
+  inbox: number;
+  calendar: number;
+  waiting: number;
+};
+
+export type InboxKind = "action" | "reply" | "event";
+
+export type InboxItem = {
+  id: string;
+  from: string;
+  subject: string;
+  receivedAt: string; // ISO
+  kind: InboxKind;
+  needed: string; // one line: what's needed
+  reason: string; // why it was flagged
+  deadline?: string; // YYYY-MM-DD
+  /** For flights, hotels, appointments: the calendar event we'd suggest. */
+  suggestedEvent?: { title: string; start: string; end: string; location?: string };
+  draft?: string; // suggested reply text
+};
+
+export type InboxStatus = "open" | "dismissed" | "todo" | "waiting" | "drafted" | "event-added";
+
+export type TodoGroup = string;
+
+export type Todo = {
+  id: string;
+  title: string;
+  group: TodoGroup;
+  due?: string; // YYYY-MM-DD
+  done: boolean;
+  source?: string; // e.g. "From email: …"
+  syncedAt?: string; // last Google Tasks sync (demo)
+};
+
+export type WaitingItem = {
+  id: string;
+  who: string;
+  what: string;
+  since: string; // YYYY-MM-DD
+  expectedBy?: string; // YYYY-MM-DD
+  status: "waiting" | "resolved";
+  evidence?: string;
+};
+
+export type Conflict = { id: string; kind: "clash" | "away"; text: string; date: string };
+
+export type Theme = "light" | "dark" | "system";
+export type Automation = "suggest" | "prepare" | "proactive";
+
+export type DataSource = { kind: "demo" } | { kind: "apps-script"; url: string };
+
+export type Settings = {
+  theme: Theme;
+  dataSource: DataSource;
+  defaultRange: "7d" | "30d";
+  calendars: Record<string, boolean>;
+  automation: Automation;
+};

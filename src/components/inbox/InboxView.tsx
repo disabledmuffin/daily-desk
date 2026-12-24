@@ -1,0 +1,214 @@
+"use client";
+
+import { CalendarPlus, Check, Clock, ExternalLink, ListTodo, PenLine, Sparkle, Undo2, X } from "lucide-react";
+import { useState } from "react";
+import { formatClock } from "@/lib/time";
+import type { InboxItem, InboxKind, InboxStatus } from "@/lib/types";
+import { useWorkspace } from "@/lib/workspace";
+import { Button, Card, Chip, EmptyState, PageHeader, SectionTitle, Segmented, relativeDue } from "@/components/ui/kit";
+
+type Filter = "all" | InboxKind;
+type Panel = { id: string; kind: "draft" | "event" } | null;
+
+const STATUS_TEXT: Record<Exclude<InboxStatus, "open">, string> = {
+  dismissed: "Dismissed",
+  todo: "Made a to-do",
+  waiting: "Moved to Waiting",
+  drafted: "Draft saved in Gmail",
+  "event-added": "Added to calendar",
+};
+
+export function InboxView() {
+  const ws = useWorkspace();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [panel, setPanel] = useState<Panel>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  if (!ws.hydrated) return null;
+
+  const items = ws.data.inbox;
+  const status = (m: InboxItem) => ws.data.inboxStatus[m.id] ?? "open";
+  const open = items.filter((m) => status(m) === "open");
+  const shown = open.filter((m) => filter === "all" || m.kind === filter);
+  const handled = items.filter((m) => status(m) !== "open");
+
+  function makeTodo(m: InboxItem) {
+    ws.addTodo({ title: m.kind === "reply" ? `Reply to ${m.from}: ${m.subject}` : m.needed.replace(/\.$/, ""), group: /bill|pay|\$/i.test(m.needed) ? "Money" : "Errands", due: m.deadline, source: `From email: ${m.subject}` });
+    ws.setInboxStatus(m.id, "todo", `Made a to-do from “${m.subject}”`);
+  }
+  function toWaiting(m: InboxItem) {
+    ws.addWaiting({ who: m.from, what: m.subject, since: new Date().toISOString().slice(0, 10), expectedBy: m.deadline });
+    ws.setInboxStatus(m.id, "waiting", `Moved “${m.subject}” to Waiting`);
+  }
+  function saveDraft(m: InboxItem) {
+    ws.saveDraft(m.id, drafts[m.id] ?? m.draft ?? "", `Saved a reply draft to Gmail for “${m.subject}” (not sent)`);
+    ws.setInboxStatus(m.id, "drafted", `Marked “${m.subject}” as handled with a draft`);
+    setPanel(null);
+  }
+  function addEvent(m: InboxItem) {
+    const e = m.suggestedEvent!;
+    ws.addEvent({ id: `added-${m.id}`, title: e.title, start: e.start, end: e.end, location: e.location, calendar: "Personal" });
+    ws.setInboxStatus(m.id, "event-added", `Added “${e.title}” to your calendar (you approved it)`, "calendar");
+    setPanel(null);
+  }
+
+  return (
+    <div className="mx-auto max-w-[1000px]">
+      <PageHeader
+        title="Inbox actions"
+        sub={`${open.length === 0 ? "Nothing" : open.length} ${open.length === 1 ? "email needs" : "emails need"} you · from the last 7 days`}
+        right={
+          <Segmented<Filter>
+            label="Show"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { id: "all", label: "All" },
+              { id: "reply", label: "Replies" },
+              { id: "action", label: "To do" },
+              { id: "event", label: "Events" },
+            ]}
+          />
+        }
+      />
+
+      {shown.length === 0 ? (
+        <EmptyState>{open.length === 0 ? "Inbox is clear 🎉" : "Nothing of this kind right now."}</EmptyState>
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((m) => {
+            const received = new Date(m.receivedAt);
+            const isOpen = panel?.id === m.id;
+            const draft = drafts[m.id] ?? m.draft ?? "";
+            return (
+              <li key={m.id}>
+                <Card className="p-4 md:p-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <span className="text-[15px] font-semibold">{m.from}</span>
+                    <span className="text-[14px] text-muted tabular-nums">
+                      {received.toDateString() === new Date().toDateString()
+                        ? formatClock(received)
+                        : received.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                    </span>
+                  </div>
+                  <h2 className="mt-0.5 text-[17px] font-semibold md:text-[18px]">{m.subject}</h2>
+                  <p className="mt-1 text-[16px]">{m.needed}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[14px] text-muted">
+                      <Sparkle size={14} className="text-primary" aria-hidden="true" />
+                      {m.reason}
+                    </span>
+                    {m.deadline && <Chip tone="warn">{relativeDue(m.deadline)}</Chip>}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {m.suggestedEvent && (
+                      <Button variant="primary" size="sm" onClick={() => setPanel(isOpen && panel?.kind === "event" ? null : { id: m.id, kind: "event" })} aria-expanded={isOpen && panel?.kind === "event"}>
+                        <CalendarPlus size={16} aria-hidden="true" /> Add to calendar?
+                      </Button>
+                    )}
+                    {m.draft && (
+                      <Button variant={m.suggestedEvent ? "soft" : "primary"} size="sm" onClick={() => setPanel(isOpen && panel?.kind === "draft" ? null : { id: m.id, kind: "draft" })} aria-expanded={isOpen && panel?.kind === "draft"}>
+                        <PenLine size={16} aria-hidden="true" /> Draft reply
+                      </Button>
+                    )}
+                    <Button size="sm" onClick={() => makeTodo(m)}>
+                      <ListTodo size={16} aria-hidden="true" /> Make to-do
+                    </Button>
+                    <Button size="sm" onClick={() => toWaiting(m)}>
+                      <Clock size={16} aria-hidden="true" /> Move to Waiting
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "dismissed", `Dismissed “${m.subject}”`)}>
+                      <X size={16} aria-hidden="true" /> Dismiss
+                    </Button>
+                  </div>
+
+                  {isOpen && panel?.kind === "event" && m.suggestedEvent && (
+                    <div className="mt-4 rounded-xl border border-line bg-bg p-4">
+                      <p className="text-[14px] text-muted">This event will be added to your Personal calendar:</p>
+                      <p className="mt-1 text-[17px] font-semibold">{m.suggestedEvent.title}</p>
+                      <p className="text-[15px]">
+                        {eventWhen(m.suggestedEvent.start, m.suggestedEvent.end)}
+                        {m.suggestedEvent.location && <span className="text-muted"> · {m.suggestedEvent.location}</span>}
+                      </p>
+                      <div className="mt-3 flex gap-2">
+                        <Button variant="primary" size="sm" onClick={() => addEvent(m)}>
+                          <Check size={16} aria-hidden="true" /> Add event
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setPanel(null)}>
+                          Not now
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isOpen && panel?.kind === "draft" && (
+                    <div className="mt-4 rounded-xl border border-line bg-bg p-4">
+                      <label htmlFor={`draft-${m.id}`} className="text-[14px] text-muted">
+                        Reply to {m.from}. Edit it as you like. It’s saved as a draft in the same Gmail thread and never sent.
+                      </label>
+                      <textarea
+                        id={`draft-${m.id}`}
+                        value={draft}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [m.id]: e.target.value }))}
+                        rows={4}
+                        className="mt-2 w-full rounded-lg border border-line bg-surface p-3 text-[16px] focus:border-primary focus:outline-none"
+                      />
+                      <div className="mt-3 flex gap-2">
+                        <Button variant="primary" size="sm" onClick={() => saveDraft(m)}>
+                          Save to Gmail drafts
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setPanel(null)}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {handled.length > 0 && (
+        <section className="mt-10">
+          <SectionTitle count={handled.length}>Handled</SectionTitle>
+          <Card>
+            <ul>
+              {handled.map((m) => {
+                const st = status(m) as Exclude<InboxStatus, "open">;
+                return (
+                  <li key={m.id} className="flex flex-wrap items-center gap-3 border-line px-4 py-3 not-last:border-b">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{m.subject}</span>
+                      <span className="text-[14px] text-muted">
+                        {m.from} · {STATUS_TEXT[st]}
+                      </span>
+                    </span>
+                    {st === "drafted" && (
+                      <a href="https://mail.google.com/mail/#drafts" target="_blank" rel="noreferrer" className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-semibold text-primary">
+                        Open in Gmail <ExternalLink size={14} aria-hidden="true" />
+                      </a>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "open", `Put “${m.subject}” back in Inbox actions`)}>
+                      <Undo2 size={16} aria-hidden="true" /> Undo
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </section>
+      )}
+
+      <p className="mt-8 text-[14px] text-muted">Daily Desk never sends email. Replies wait in your Gmail drafts until you send them yourself.</p>
+    </div>
+  );
+}
+
+function eventWhen(startIso: string, endIso: string) {
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  const d = (x: Date) => x.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return s.toDateString() === e.toDateString() ? `${d(s)}, ${formatClock(s)} – ${formatClock(e)}` : `${d(s)} ${formatClock(s)} → ${d(e)} ${formatClock(e)}`;
+}

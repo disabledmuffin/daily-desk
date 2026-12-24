@@ -1,0 +1,93 @@
+import { CalendarDays } from "lucide-react";
+import { formatClock, meetingsOn } from "@/lib/time";
+import type { Meeting } from "@/lib/types";
+
+const dayName = (d: Date, long = false) =>
+  d.toLocaleDateString(undefined, long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
+
+/** Today's events as a list, with past events faded and the next one marked. */
+export function TodayAgenda({ day, meetings, now, away }: { day: Date; meetings: Meeting[]; now: Date; away: boolean }) {
+  const list = meetingsOn(meetings, day);
+  const nextId = list.find((m) => new Date(m.end) > now)?.id;
+  return (
+    <section aria-labelledby="today-h" className="rounded-2xl border border-line bg-surface p-4 md:p-6">
+      <h2 id="today-h" className="mb-3 flex flex-wrap items-baseline gap-x-2 font-serif text-[24px] font-semibold md:text-[28px]">
+        Today <span className="font-sans text-[15px] font-normal text-muted">{dayName(day, true)}</span>
+      </h2>
+      {away ? (
+        <p className="rounded-xl bg-away px-4 py-3 text-away-ink">Away</p>
+      ) : list.length === 0 ? (
+        <p className="py-3 text-muted">Nothing scheduled today.</p>
+      ) : (
+        <ul>
+          {list.map((m) => {
+            const s = new Date(m.start);
+            const e = new Date(m.end);
+            const past = e <= now;
+            const live = s <= now && now < e;
+            const next = m.id === nextId;
+            return (
+              <li
+                key={m.id}
+                className={`flex min-h-[60px] items-center gap-4 border-line py-3 not-last:border-b ${past ? "opacity-55" : ""}`}
+              >
+                <span className="w-[104px] shrink-0 text-[15px] text-muted tabular-nums md:w-[120px] md:text-[16px]">
+                  {formatClock(s)} – {formatClock(e)}
+                </span>
+                <span className={`h-9 w-1 shrink-0 rounded-full ${next ? "bg-primary" : "bg-chart"}`} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-[18px]">{m.title}</span>
+                {next && (
+                  <span className="shrink-0 rounded-full bg-primary-soft px-3 py-1 text-[13px] font-semibold text-primary">
+                    {live ? "Now" : "Next"}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The days after today, one card each. */
+export function DayAgenda({ days, meetings, isAway }: { days: Date[]; meetings: Meeting[]; isAway: (d: Date) => boolean }) {
+  return (
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {days.map((d) => {
+        const list = meetingsOn(meetings, d);
+        const away = isAway(d);
+        return (
+          <li
+            key={+d}
+            className={`rounded-2xl border p-4 ${away ? "border-away bg-away text-away-ink" : "border-line bg-surface"}`}
+          >
+            <h3 className="mb-2 flex items-center justify-between text-[16px] font-semibold">
+              {dayName(d)}
+              {list.length > 0 && (
+                <span className="text-[14px] font-normal text-muted">
+                  {list.length} {list.length === 1 ? "event" : "events"}
+                </span>
+              )}
+            </h3>
+            {away && <p className="mb-1 text-[15px]">Away</p>}
+            {list.length === 0 ? (
+              away ? null : 
+              <p className="text-[15px] text-muted">Nothing scheduled</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {list.map((m) => (
+                  <li key={m.id} className="flex items-center gap-3 text-[15px]">
+                    <CalendarDays size={16} strokeWidth={1.6} className="shrink-0 text-primary" aria-hidden="true" />
+                    <span className="w-12 shrink-0 text-muted tabular-nums">{formatClock(new Date(m.start))}</span>
+                    <span className="min-w-0 truncate">{m.title}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

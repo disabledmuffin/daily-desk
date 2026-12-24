@@ -1,0 +1,76 @@
+# Daily Desk: decisions that change the spec
+
+Tim's decisions, newest last. These override DAILY_DESK_BUILD_SPEC.md where they differ.
+
+## 2026-12-19
+
+**Personal use**
+- Daily Desk is for personal use. There is no focus time, no business days and no working hours. Weekends are ordinary days.
+- This drops the spec's free focus blocks, the "Working hours & travel" setting and the "outside working hours" conflict check.
+
+**Today**
+- No timeline graphic. Curves were tried first, then blocks, and both were dropped.
+- Today is an agenda: past events fade and the next event is marked. The days after it are agenda cards, with Away days in peach.
+- The range tabs are Next 7 days (the default) and Next 30 days. There is no Tomorrow tab.
+- The "Coming up" strip is removed because the day cards already cover it.
+- Tim approved this layout. More items may be added later.
+
+**Inbox actions**
+- Accepted as proposed:
+  - Flags emails that need Tim's action, each with a reason and a deadline when one is found.
+  - Offers reply drafts, which are saved to Gmail Drafts and never sent.
+  - Can turn an email into a to-do or dismiss it.
+  - Newsletters and promos are kept out.
+- For appointments, hotels, flights and other key events, it asks whether to create a calendar event. It never creates one without Tim's yes.
+- Delivery updates are not shown.
+
+**To-dos (was "Work tasks")**
+- Renamed to "To-dos".
+- To-dos are grouped by life area, such as Home, Money and Family. The list of groups will change over time.
+- Two-way sync with Google Tasks: a to-do made in either place shows up in the other. This needs the `https://www.googleapis.com/auth/tasks` scope.
+
+**Reading Room**
+- Removed.
+- A finances area may be added later.
+
+**Calendar**
+- No meeting briefings at all (Tim, 2026-12-19).
+- Shows week and month views, and warns about clashing events and events on Away days.
+
+**Waiting, History, Settings**
+- Built as proposed. Tim raised no objections.
+  - Waiting tracks what Tim expects from others, notices replies and drafts nudges.
+  - History is a simple log of what the assistant did.
+  - Settings covers appearance, which calendars to show and the automation level.
+
+## 2026-12-20: How it runs (replaces spec §3 hosting, Postgres, Auth.js, Vercel Cron)
+
+Tim chose **Google Apps Script + a home-screen app**. He didn't want new accounts (Vercel and Supabase were rejected) but did want regular background sync and a solid phone app.
+
+**Back end**
+- A Google Apps Script project owned by Tim, deployed as a web app that runs as Tim.
+- A time-driven trigger runs about once an hour. Each run triages Gmail, syncs Google Tasks, checks calendar conflicts and saves the results.
+- The Claude API key is stored in Script Properties, so it never sits on a device.
+- Gmail drafts only. There is no send code anywhere.
+
+**Data**
+- Waiting items, history, settings, inbox triage results and the cached last sync live in a private Google Sheet in Tim's Drive.
+- To-dos stay in Google Tasks, events in Google Calendar and drafts in Gmail.
+
+**Front end**
+- The existing Next.js app, built as static files (`output: "export"`) and hosted free on GitHub Pages.
+- It installs to the home screen as a PWA and works offline from the last sync.
+
+**Sign-in**
+- The app signs in with Google Identity Services and sends the ID token with every call.
+- Apps Script checks the token and only accepts requests from Tim's own Google account.
+
+**Trade-offs Tim accepted**
+- Each call takes roughly a second.
+- Google's daily Apps Script quotas apply, which is fine for one user.
+
+## 2026-12-20: Apps Script is optional and switched on later
+- Tim asked to build without Apps Script first and switch it on when ready.
+- The app now goes through a data-source layer (`src/lib/backend/`). The demo backend is the active one.
+- The Apps Script backend implements the same interface and is selected under Settings → Data source once the script exists.
+- The app is a static export that runs without any server: offline, installable, and hosted from a sub-folder. It is ready for GitHub Pages whenever Tim wants it online.
