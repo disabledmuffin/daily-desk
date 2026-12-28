@@ -20,7 +20,7 @@ export function legKind(m: Meeting): LegKind | null {
 
 const ROUTE = /\b([A-Z]{3})\s*(?:→|->|–|—|-|to)\s*([A-Z]{3})\b/;
 
-/** "DEN → IAH" from a flight title, if it has airport codes. */
+/** "DEN → PDX" from a flight title, if it has airport codes. */
 export function route(title: string): string | null {
   const r = title.match(ROUTE);
   return r ? `${r[1]} → ${r[2]}` : null;
@@ -48,7 +48,7 @@ function destination(legs: TripLeg[]): string {
 
 /**
  * Upcoming trips, soonest first. A flight out and the flight back home (e.g.
- * DEN → IAH, then IAH → DEN up to 3 weeks later) are one trip, with everything
+ * DEN → PDX, then PDX → DEN up to 3 weeks later) are one trip, with everything
  * between them. Other travel items within 36 hours of each other are one trip.
  */
 export function findTrips(meetings: Meeting[], now: Date): Trip[] {

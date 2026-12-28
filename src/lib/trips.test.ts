@@ -24,7 +24,7 @@ describe("findTrips", () => {
     expect(trips[1].name).toBe("Seattle");
   });
   it("reads routes", () => {
-    expect(route("Flight DEN -> IAH")).toBe("DEN → IAH");
+    expect(route("Flight DEN -> PDX")).toBe("DEN → PDX");
     expect(route("Flight to Portland")).toBeNull();
   });
   it("pairs a flight out with the flight home, days apart, and names it by city", () => {
