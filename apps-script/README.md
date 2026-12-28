@@ -18,6 +18,13 @@ Gmail drafts are only made when you tap the button in the app.
 4. On the left, next to **Services**, click **+**, choose **Google Tasks API**,
    and click **Add**.
 
+   **If the + shows nothing:** click the gear (**Project Settings**) and tick
+   **Show "appsscript.json" manifest file in editor**. Back in the editor, open
+   `appsscript.json`, note the `timeZone` line it already has (for example
+   `"timeZone": "America/New_York",`), replace the file with
+   [`appsscript.json`](./appsscript.json) from this folder, add your `timeZone`
+   line back at the top, and save. This turns on the same Google Tasks API.
+
 ## 2. Deploy it as a web app
 
 1. Click **Deploy → New deployment**.
@@ -30,14 +37,25 @@ Gmail drafts are only made when you tap the button in the app.
    verified this app" because it's your own script: click **Advanced → Go to
    Daily Desk (unsafe)**, then **Allow**.
 
-## 3. Run setup
+## 3. Tell the script its web app address
+
+1. Click **Deploy → Manage deployments** and copy the **Web app URL**. It ends
+   in **/exec**. (Don't use the "Test deployments" address ending in /dev: it
+   only works inside the editor.)
+2. Click the gear (**Project Settings**), scroll to **Script properties**, click
+   **Add script property**, set **Property** to `WEB_APP_URL` and **Value** to
+   the URL you copied, and click **Save script properties**.
+
+Because this lives in Script properties, pasting a newer `Code.gs` later keeps it.
+
+## 4. Run setup
 
 1. At the top of the editor, pick **setup** in the function list and click **Run**.
    Approve again if asked.
 2. When it finishes, the log shows your **connect link**. It is also saved in
    the **Setup** tab of the new "Daily Desk data" Sheet in your Drive.
 
-## 4. Connect the app
+## 5. Connect the app
 
 - **iPhone:** copy the connect link, open Daily Desk **from your Home Screen**,
   go to **More → Settings → Data source**, paste it and tap **Connect**. (Opening

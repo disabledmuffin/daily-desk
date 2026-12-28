@@ -22,6 +22,7 @@ export const EMPTY_SNAPSHOT: RemoteSnapshot = {
 
 export function appsScriptBackend(opts: { url: string; key: string }): Backend {
   async function call<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
+    if (/\/dev\/?$/.test(opts.url)) throw new Error(DEV_LINK);
     let res: Response;
     try {
       res = await fetch(opts.url, {
@@ -48,14 +49,22 @@ export function appsScriptBackend(opts: { url: string; key: string }): Backend {
   };
 }
 
-/** Reads a connect link payload (base64url JSON {u, k}). Returns null if it isn't one. */
-export function parseConnect(payload: string): { url: string; key: string } | null {
+export type ConnectResult = { ok: true; url: string; key: string } | { ok: false; error: string };
+
+const NOT_A_LINK = "That doesn’t look like a Daily Desk connect link. Copy the whole link from the Setup tab of your Sheet and try again.";
+const DEV_LINK =
+  "This link uses your script’s test address (it ends in /dev), which only works inside the script editor. Set WEB_APP_URL to the /exec address (see step 3 of the setup guide), run setup again, and use the new link.";
+
+/** Reads a connect link payload (base64url JSON {u, k}). */
+export function parseConnect(payload: string): ConnectResult {
   try {
     const b64 = payload.replace(/-/g, "+").replace(/_/g, "/");
     const { u, k } = JSON.parse(atob(b64 + "===".slice((b64.length + 3) % 4))) as { u?: string; k?: string };
-    if (typeof u !== "string" || typeof k !== "string" || !/^https:\/\/script\.google\.com\//.test(u) || k.length < 20) return null;
-    return { url: u, key: k };
+    if (typeof u !== "string" || typeof k !== "string" || !/^https:\/\/script\.google\.com\//.test(u) || k.length < 20) return { ok: false, error: NOT_A_LINK };
+    if (/\/dev\/?$/.test(u)) return { ok: false, error: DEV_LINK };
+    if (!/\/exec\/?$/.test(u)) return { ok: false, error: NOT_A_LINK };
+    return { ok: true, url: u, key: k };
   } catch {
-    return null;
+    return { ok: false, error: NOT_A_LINK };
   }
 }

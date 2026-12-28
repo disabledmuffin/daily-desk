@@ -28,6 +28,7 @@ var CACHE_MAX_AGE_MIN = 15;
 
 /** Run once after deploying the web app. Creates the Sheet, key, hourly trigger and your connect link. */
 function setup() {
+  webAppUrl_(); // stops early with instructions if the /exec address isn't set
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('KEY')) props.setProperty('KEY', newKey_());
   var ss = sheet_();
@@ -540,9 +541,28 @@ function readCache_(ss) {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * The deployed web app address (ends in /exec). Set it once in Project Settings →
+ * Script properties as WEB_APP_URL. The editor's own address ends in /dev and
+ * only works while you're signed in to the editor, so the app can't use it.
+ */
+function webAppUrl_() {
+  var url = String(PropertiesService.getScriptProperties().getProperty('WEB_APP_URL') || '').trim();
+  if (!url) {
+    var guess = ScriptApp.getService().getUrl() || '';
+    if (/\/exec$/.test(guess)) url = guess;
+  }
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
+    throw new Error(
+      'Daily Desk needs your web app address. In Deploy → Manage deployments, copy the Web app URL (it ends in /exec). ' +
+      'Then go to Project Settings (gear icon) → Script properties → Add script property, name it WEB_APP_URL, paste the URL, save, and run setup again.'
+    );
+  }
+  return url;
+}
+
 function connectLink_() {
-  var url = ScriptApp.getService().getUrl();
-  if (!url) throw new Error('Deploy the web app first (Deploy → New deployment → Web app), then run setup again.');
+  var url = webAppUrl_();
   var payload = Utilities.base64EncodeWebSafe(JSON.stringify({ u: url, k: PropertiesService.getScriptProperties().getProperty('KEY') }));
   return APP_URL + 'settings/?connect=' + payload;
 }

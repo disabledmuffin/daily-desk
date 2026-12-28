@@ -52,7 +52,15 @@ export function SettingsView() {
   const ws = useWorkspace();
   const [confirmReset, setConfirmReset] = useState(false);
   const [paste, setPaste] = useState("");
-  const [pasteError, setPasteError] = useState(false);
+  const [pasteError, setPasteError] = useState("");
+  // A bad link opened directly (?connect=…) explains itself here.
+  const [linkError] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const raw = new URLSearchParams(window.location.search).get("connect");
+    if (!raw) return "";
+    const c = parseConnect(raw);
+    return c.ok ? "" : c.error;
+  });
   const { hydrated, setDataSource } = ws;
 
   // Opening your connect link lands here with ?connect=… : switch to your Google account.
@@ -62,9 +70,9 @@ export function SettingsView() {
     const raw = params.get("connect");
     if (!raw) return;
     const c = parseConnect(raw);
-    if (c)
+    if (c.ok)
       setDataSource(
-        { kind: "apps-script", ...c },
+        { kind: "apps-script", url: c.url, key: c.key },
         "Connected Daily Desk to your Google account",
       );
     params.delete("connect");
@@ -79,10 +87,10 @@ export function SettingsView() {
   const live = ws.backend.kind === "apps-script";
   function connectPasted() {
     const c = connectFrom(paste);
-    setPasteError(!c);
-    if (c) {
+    setPasteError(c.ok ? "" : c.error);
+    if (c.ok) {
       ws.setDataSource(
-        { kind: "apps-script", ...c },
+        { kind: "apps-script", url: c.url, key: c.key },
         "Connected Daily Desk to your Google account",
       );
       setPaste("");
@@ -130,7 +138,7 @@ export function SettingsView() {
                       value={paste}
                       onChange={(e) => {
                         setPaste(e.target.value);
-                        setPasteError(false);
+                        setPasteError("");
                       }}
                       placeholder="https://disabledmuffin.github.io/daily-desk/settings/?connect=…"
                       className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-[16px]"
@@ -146,10 +154,9 @@ export function SettingsView() {
                       Connect
                     </Button>
                   </div>
-                  {pasteError && (
+                  {(pasteError || linkError) && (
                     <p className="mt-1 text-[14px] text-away-ink">
-                      That doesn’t look like a Daily Desk connect link. Copy the
-                      whole link from the Sheet and try again.
+                      {pasteError || linkError}
                     </p>
                   )}
                   <p className="mt-2 text-[13px] text-muted">
