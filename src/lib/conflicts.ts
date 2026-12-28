@@ -8,7 +8,8 @@ import { formatClock, isoDate } from "./time";
 export function findConflicts(meetings: Meeting[], isAway: (d: Date) => boolean): Conflict[] {
   const out: Conflict[] = [];
   // All-day items (birthdays, trips, "Vacation") never clash with timed events.
-  const sorted = meetings.filter((m) => !m.allDay).sort((a, b) => +new Date(a.start) - +new Date(b.start));
+  // Same for multi-day stays (a hotel booking overlaps everything on the trip).
+  const sorted = meetings.filter((m) => !m.allDay && +new Date(m.end) - +new Date(m.start) < 86_400_000).sort((a, b) => +new Date(a.start) - +new Date(b.start));
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i];
     for (let j = i + 1; j < sorted.length; j++) {

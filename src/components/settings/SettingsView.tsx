@@ -281,6 +281,10 @@ export function SettingsView() {
           </ul>
         </Section>
 
+        <Section title="Kids" hint="Only kept on this device, never in Daily Desk’s public code. Enter it on each device you use.">
+          <FamilyForm />
+        </Section>
+
         <Section
           title="Assistant"
           hint="Sending email and changing your calendar always need your tap, at every level."
@@ -375,6 +379,54 @@ export function SettingsView() {
             )}
           </Section>
         )}
+      </div>
+    </div>
+  );
+}
+
+function FamilyForm() {
+  const ws = useWorkspace();
+  const saved = ws.settings.family;
+  const [kids, setKids] = useState(saved?.kids.join(", ") ?? "");
+  const [withYou, setWithYou] = useState(saved?.withYou ?? "");
+  const [withOther, setWithOther] = useState(saved?.withOther ?? "");
+  const [otherName, setOtherName] = useState(saved?.otherName ?? "");
+  const [done, setDone] = useState(false);
+  const field = "mt-1 block min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 text-[16px] text-ink";
+  const edit = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    setDone(false);
+  };
+  function save() {
+    const family = { kids: kids.split(",").map((k) => k.trim()).filter(Boolean), withYou: withYou.trim(), withOther: withOther.trim(), otherName: otherName.trim() };
+    ws.updateSettings({ family }, "Updated kids settings");
+    setDone(true);
+  }
+  return (
+    <div className="space-y-3">
+      <label className="block text-[14px] text-muted">
+        Kids’ first names, as they appear in event titles (separate with commas)
+        <input className={field} value={kids} onChange={edit(setKids)} placeholder="Ava, Ben" />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-[14px] text-muted">
+          All-day event that means they’re with you
+          <input className={field} value={withYou} onChange={edit(setWithYou)} placeholder="My Kids" />
+        </label>
+        <label className="block text-[14px] text-muted">
+          All-day event that means they’re with their other parent
+          <input className={field} value={withOther} onChange={edit(setWithOther)} placeholder="Jordan Kids" />
+        </label>
+      </div>
+      <label className="block text-[14px] text-muted sm:w-1/2">
+        Other parent’s name (shown as “With …”)
+        <input className={field} value={otherName} onChange={edit(setOtherName)} placeholder="Jordan" />
+      </label>
+      <div className="flex items-center gap-3">
+        <Button variant="primary" size="sm" onClick={save}>
+          Save
+        </Button>
+        {done && <span className="text-[14px] text-muted">Saved. Today now uses these.</span>}
       </div>
     </div>
   );

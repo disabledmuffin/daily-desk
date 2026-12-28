@@ -8,8 +8,10 @@ import { appsScriptBackend } from "./backend/apps-script";
 import { demoBackend } from "./backend/demo";
 import type { Backend, RemoteSnapshot, WaitingFinding, WriteOp } from "./backend/types";
 import { findConflicts } from "./conflicts";
+import { DEMO_FAMILY } from "./demo-data";
+import { custodyOf, custodyOn as custodyOnDay, kidOf as kidOfEvent, type Custody, type KidMatch } from "./family";
 import { isoDate, startOfDay } from "./time";
-import type { Conflict, DataSource, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
+import type { Conflict, DataSource, Family, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
 
 export type HistoryType = "task" | "todo" | "inbox" | "draft" | "calendar" | "waiting" | "assistant" | "settings";
 export type HistoryEntry = { id: string; at: string; type: HistoryType; text: string };
@@ -141,6 +143,9 @@ type WorkspaceState = Snapshot &
     isAway: (d: Date) => boolean;
     calendarVisible: (name: string) => boolean;
     calendarColor: (name: string) => string;
+    family: Family | undefined; // demo family in the demo, yours from Settings otherwise
+    custodyOn: (d: Date) => Custody | null;
+    kidOf: (m: Meeting) => KidMatch | null;
     syncing: boolean;
     hydrated: boolean;
   };
@@ -281,20 +286,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const calendarVisible = useCallback((name: string) => s.settings.calendars[name] !== false, [s.settings.calendars]);
   const calendarColor = useCallback((name: string) => CAL_COLOR[name] ?? s.data.calendarColors?.[name] ?? "var(--primary)", [s.data.calendarColors]);
 
+  const family = s.settings.family ?? (backend.kind === "demo" ? DEMO_FAMILY : undefined);
+  const kidOf = useCallback((m: Meeting) => kidOfEvent(m, family), [family]);
+
   const derived = useMemo(() => {
-    if (!hydrated) return { meetings: [] as Meeting[], conflicts: [] as Conflict[], counts: { inbox: 0, calendar: 0, waiting: 0 } };
+    if (!hydrated) return { meetings: [] as Meeting[], markers: [] as Meeting[], conflicts: [] as Conflict[], counts: { inbox: 0, calendar: 0, waiting: 0 } };
     const today = startOfDay(new Date());
-    const meetings = s.data.meetings.filter((m) => calendarVisible(m.calendar ?? "Personal")).sort((a, b) => +new Date(a.start) - +new Date(b.start));
+    // Custody markers (e.g. "My Kids") come off the agenda; Today shows them as a strip instead.
+    const markers = s.data.meetings.filter((m) => custodyOf(m, family));
+    const meetings = s.data.meetings.filter((m) => !custodyOf(m, family) && calendarVisible(m.calendar ?? "Personal")).sort((a, b) => +new Date(a.start) - +new Date(b.start));
     const conflicts = findConflicts(meetings, isAway);
     const openInbox = s.data.inbox.filter((m) => (s.data.inboxStatus[m.id] ?? "open") === "open").length;
     const todayIso = isoDate(today);
     const overdue = s.data.waiting.filter((w) => w.status === "waiting" && w.expectedBy && w.expectedBy < todayIso).length;
-    return { meetings, conflicts, counts: { inbox: openInbox, calendar: conflicts.length, waiting: overdue } };
-  }, [hydrated, s.data, calendarVisible, isAway]);
+    return { meetings, markers, conflicts, counts: { inbox: openInbox, calendar: conflicts.length, waiting: overdue } };
+  }, [hydrated, s.data, calendarVisible, isAway, family]);
+  const { markers } = derived;
+  const custodyOn = useCallback((d: Date) => custodyOnDay(markers, d, family), [markers, family]);
 
   const value = useMemo<WorkspaceState>(
-    () => ({ ...s, ...actions, ...derived, backend: { kind: backend.kind, label: backend.label }, isAway, calendarVisible, calendarColor, syncing: !!s.syncing, hydrated }),
-    [s, actions, derived, backend.kind, backend.label, isAway, calendarVisible, calendarColor, hydrated],
+    () => ({ ...s, ...actions, ...derived, backend: { kind: backend.kind, label: backend.label }, isAway, calendarVisible, calendarColor, family, custodyOn, kidOf, syncing: !!s.syncing, hydrated }),
+    [s, actions, derived, backend.kind, backend.label, isAway, calendarVisible, calendarColor, family, custodyOn, kidOf, hydrated],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

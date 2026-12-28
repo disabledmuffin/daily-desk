@@ -1,6 +1,6 @@
 // Seeded "Demo workspace" data (spec §7, Phase 1). Dates are generated relative
 // to today so the demo always looks current. Nothing here touches Google.
-import type { DaySummary, InboxItem, Meeting, NavCounts, PlanTask, ReviewStats, Todo, WaitingItem } from "./types";
+import type { DaySummary, Family, InboxItem, Meeting, NavCounts, PlanTask, ReviewStats, Todo, WaitingItem } from "./types";
 import { addDays, atTime, isoDate, startOfDay } from "./time";
 
 type Slot = [title: string, start: string, end: string];
@@ -64,6 +64,34 @@ export function demoMeetings(now = new Date(), days = 15): Meeting[] {
         end: atTime(day, e).toISOString(),
       });
     });
+  }
+  return [...out, ...demoFamilyAndTravel(base, days)];
+}
+
+/** Made-up family for the demo. Your real names go in Settings and stay on your device. */
+export const DEMO_FAMILY: Family = { kids: ["Ava", "Ben", "Cleo"], withYou: "Kids with me", withOther: "Kids with Jordan", otherName: "Jordan" };
+
+function demoFamilyAndTravel(base: Date, days: number): Meeting[] {
+  const out: Meeting[] = [];
+  const allDay = (id: string, title: string, from: number, to: number, calendar = "Family") =>
+    out.push({ id, title, calendar, allDay: true, start: addDays(base, from).toISOString(), end: addDays(base, to).toISOString() });
+  const timed = (id: string, title: string, day: number, s: string, e: string, extra: Partial<Meeting> = {}) =>
+    out.push({ id, title, calendar: "Family", start: atTime(addDays(base, day), s).toISOString(), end: atTime(addDays(base, day), e).toISOString(), ...extra });
+  // Alternating custody: 3 days with you, 4 with Jordan, repeating.
+  for (let d = 0; d < days; d += 7) {
+    allDay(`kids-me-${d}`, "Kids with me", d, Math.min(d + 3, days));
+    if (d + 3 < days) allDay(`kids-j-${d}`, "Kids with Jordan", d + 3, Math.min(d + 7, days));
+  }
+  timed("kid-1", "Ava Dentist", 0, "15:30", "16:15", { location: "Westside Dental" });
+  timed("kid-2", "Ben basketball practice", 1, "17:30", "18:30");
+  timed("kid-3", "Ben orthodontist", 2, "08:00", "08:30");
+  timed("kid-4", "Cleo swim meet", 4, "10:00", "12:00");
+  timed("kid-5", "Ava piano recital", 6, "14:00", "15:00");
+  // A trip: out, hotel, back.
+  if (days > 13) {
+    timed("trip-1", "Flight to Seattle · DEN → SEA", 9, "07:45", "10:05", { calendar: "Personal", location: "Denver International Airport" });
+    out.push({ id: "trip-2", title: "Stay at Hotel Seattle Downtown", calendar: "Personal", location: "Seattle, WA", start: atTime(addDays(base, 9), "15:00").toISOString(), end: atTime(addDays(base, 12), "11:00").toISOString() });
+    timed("trip-3", "Flight to Denver · SEA → DEN", 12, "17:10", "20:30", { calendar: "Personal", location: "Seattle–Tacoma International Airport" });
   }
   return out;
 }
@@ -146,12 +174,15 @@ export function demoInbox(now = new Date()): InboxItem[] {
   ];
 }
 
-export const TODO_GROUPS = ["Home", "Money", "Family", "Health", "Errands"] as const;
+export const TODO_GROUPS = ["Home", "Home / Garage", "Home / Yard", "Money", "Family", "Health", "Errands"] as const;
 
 export function demoTodos(now = new Date()): Todo[] {
   const synced = new Date(now).toISOString();
   return [
     { id: "d1", title: "Book furnace service", group: "Home", due: day(5, now), done: false, syncedAt: synced },
+    { id: "d11", title: "Hang bike hooks", group: "Home / Garage", due: day(5, now), done: false, syncedAt: synced },
+    { id: "d12", title: "Donate old paint cans", group: "Home / Garage", done: false, syncedAt: synced },
+    { id: "d13", title: "Book sprinkler blow-out", group: "Home / Yard", due: day(7, now), done: false, syncedAt: synced },
     { id: "d2", title: "Replace smoke alarm batteries", group: "Home", done: false, syncedAt: synced },
     { id: "d3", title: "Pay Xcel bill", group: "Money", due: day(12, now), done: false, source: "From email: Your bill is ready", syncedAt: synced },
     { id: "d4", title: "Review December budget", group: "Money", due: day(10, now), done: false, syncedAt: synced },

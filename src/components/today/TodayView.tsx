@@ -8,11 +8,15 @@ import { PlanToday } from "./PlanToday";
 import { RANGES, RangeTabs, type Range } from "./RangeTabs";
 import { SinceLastReview } from "./SinceLastReview";
 import { DayAgenda, TodayAgenda } from "./Agenda";
+import { CustodyStrip, KidsCard } from "./Kids";
+import { TripChip, TripsCard } from "./Trips";
+import { custodySummary } from "@/lib/family";
+import { findTrips } from "@/lib/trips";
 
-/** "4 meetings today · 13 in the next 7 days." */
+/** "4 events today · 13 in the next 7 days." */
 function summarise(today: Meeting[], inRange: Meeting[], days: number): string {
   const n = today.length;
-  const head = `${n === 0 ? "Nothing" : n} ${n === 0 ? "scheduled" : n === 1 ? "meeting" : "meetings"} today`;
+  const head = `${n === 0 ? "Nothing" : n} ${n === 0 ? "scheduled" : n === 1 ? "event" : "events"} today`;
   return `${head} · ${inRange.length} in the next ${days} days.`;
 }
 
@@ -42,7 +46,12 @@ export function TodayView() {
 
   if (!now || !data) return <TodaySkeleton />;
 
-  const summary = summarise(data.todays, data.inRange, data.days.length);
+  const kids = custodySummary(
+    data.days.slice(0, 7).map((day) => ({ day, who: ws.custodyOn(day) })),
+    ws.family?.otherName ?? "",
+  );
+  const summary = summarise(data.todays, data.inRange, data.days.length).replace(/\.$/, "") + (kids ? ` · ${kids}` : ".");
+  const trips = findTrips(ws.meetings, now);
 
 
   return (
@@ -54,15 +63,25 @@ export function TodayView() {
           </h1>
           <p className="mt-2 text-[18px] text-ink/90 md:text-[22px]">{summary}</p>
         </div>
-        <p className="text-[14px] text-muted md:pt-3 md:text-[17px]">Illustrative demo data</p>
+        {ws.backend.kind === "demo" && <p className="text-[14px] text-muted md:pt-3 md:text-[17px]">Illustrative demo data</p>}
       </header>
 
-      <RangeTabs value={range} onChange={setRange} />
+      <CustodyStrip today={data.today} />
+      <div className="mt-6">
+        <RangeTabs value={range} onChange={setRange} />
+      </div>
 
-      <div id="range-panel" role="tabpanel" aria-labelledby={`tab-${range}`} className="pt-6 md:pt-8">
-        <TodayAgenda day={data.today} meetings={data.meetings} now={now} away={ws.isAway(data.today)} />
-        <h2 className="mt-8 mb-3 text-[18px] font-semibold md:text-[20px]">{range === "7d" ? "Rest of the week" : "Next 30 days"}</h2>
-        <DayAgenda days={data.days.slice(1)} meetings={data.meetings} isAway={ws.isAway} />
+      <div className="grid grid-cols-1 gap-8 pt-6 md:pt-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div id="range-panel" role="tabpanel" aria-labelledby={`tab-${range}`}>
+          <TodayAgenda day={data.today} meetings={data.meetings} now={now} away={ws.isAway(data.today)} />
+          <TripChip trips={trips} now={now} />
+          <h2 className="mt-8 mb-3 text-[18px] font-semibold md:text-[20px]">{range === "7d" ? "Rest of the week" : "Next 30 days"}</h2>
+          <DayAgenda days={data.days.slice(1)} meetings={data.meetings} isAway={ws.isAway} />
+        </div>
+        <aside className="space-y-5" aria-label="Trips and kids">
+          <TripsCard trips={trips} now={now} />
+          <KidsCard meetings={data.meetings} today={data.today} />
+        </aside>
       </div>
 
       <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">

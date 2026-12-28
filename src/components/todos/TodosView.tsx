@@ -3,6 +3,7 @@
 import { Check, RefreshCw, Sparkle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { parseTodo, type ParsedTodo } from "@/lib/parse-todo";
+import { groupTree, splitGroup } from "@/lib/todo-groups";
 import type { Todo } from "@/lib/types";
 import { useWorkspace } from "@/lib/workspace";
 import { Button, Card, Chip, EmptyState, PageHeader, SectionTitle, Segmented, daysFromToday, relativeDue, shortDate } from "@/components/ui/kit";
@@ -41,7 +42,18 @@ export function TodosView() {
   ].filter((b) => b.items.length);
   dueBuckets.forEach((b) => b.items.sort((a, z) => (a.due ?? "").localeCompare(z.due ?? "")));
 
-  const sections = view === "group" ? TODO_GROUPS.map((g) => ({ label: g, items: open.filter((t) => t.group === g) })).filter((s) => s.items.length) : dueBuckets;
+  const sections = view === "group" ? [] : dueBuckets;
+  const tree = groupTree([...TODO_GROUPS, ...open.map((t) => t.group)])
+    .map(({ top, subs }) => {
+      const mine = open.filter((t) => splitGroup(t.group).top === top);
+      return {
+        top,
+        count: mine.length,
+        loose: mine.filter((t) => !splitGroup(t.group).sub),
+        subs: subs.map((sub) => ({ sub, items: mine.filter((t) => splitGroup(t.group).sub === sub) })).filter((x) => x.items.length),
+      };
+    })
+    .filter((g) => g.count);
 
   return (
     <div className="mx-auto max-w-[900px]">
@@ -51,7 +63,7 @@ export function TodosView() {
           <span className="inline-flex flex-wrap items-center gap-2">
             {open.length} open
             <Chip tone="green">
-              <RefreshCw size={12} className="mr-1" aria-hidden="true" /> Two-way sync with Google Tasks (demo)
+              <RefreshCw size={12} className="mr-1" aria-hidden="true" /> Two-way sync with Google Tasks{ws.backend.kind === "demo" ? " (demo)" : ""}
             </Chip>
           </span>
         }
@@ -109,7 +121,27 @@ export function TodosView() {
       )}
 
       <div className="mt-8 space-y-8">
-        {sections.length === 0 && <EmptyState>All done. Nice work.</EmptyState>}
+        {(view === "group" ? tree.length : sections.length) === 0 && <EmptyState>All done. Nice work.</EmptyState>}
+        {view === "group" &&
+          tree.map((g) => (
+            <section key={g.top}>
+              <SectionTitle count={g.count}>{g.top}</SectionTitle>
+              <div className="space-y-4">
+                {g.subs.map(({ sub, items }) => (
+                  <div key={sub}>
+                    <h3 className="mb-1.5 ml-1 text-[13px] font-semibold tracking-wide text-muted uppercase">{sub}</h3>
+                    <TodoList items={items} showGroup={false} onToggle={ws.toggleTodo} />
+                  </div>
+                ))}
+                {g.loose.length > 0 && (
+                  <div>
+                    {g.subs.length > 0 && <h3 className="mb-1.5 ml-1 text-[13px] font-semibold tracking-wide text-muted uppercase">Other</h3>}
+                    <TodoList items={g.loose} showGroup={false} onToggle={ws.toggleTodo} />
+                  </div>
+                )}
+              </div>
+            </section>
+          ))}
         {sections.map((s) => (
           <section key={s.label}>
             <SectionTitle count={s.items.length}>{s.label}</SectionTitle>
@@ -125,6 +157,7 @@ export function TodosView() {
           </section>
         )}
       </div>
+      <p className="mt-8 text-[14px] text-muted">Groups are your Google Tasks lists. To make a subgroup, name a list with a slash, like “Home / Garage”.</p>
     </div>
   );
 }
@@ -150,7 +183,7 @@ function TodoList({ items, showGroup, onToggle }: { items: Todo[]; showGroup: bo
                 <span className="min-w-0 flex-1">
                   <span className={`block text-[16px] font-medium ${t.done ? "text-muted line-through" : ""}`}>{t.title}</span>
                   {(t.source || showGroup) && (
-                    <span className="block truncate text-[13px] text-muted">{[showGroup ? t.group : null, t.source].filter(Boolean).join(" · ")}</span>
+                    <span className="block truncate text-[13px] text-muted">{[showGroup ? t.group.replace(/\s*\/\s*/, " › ") : null, t.source].filter(Boolean).join(" · ")}</span>
                   )}
                 </span>
                 {t.due && !t.done && (

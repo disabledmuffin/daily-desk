@@ -33,7 +33,7 @@ export function parseTodo(input: string, now = new Date(), groups: readonly stri
 
   // explicit group: "… in Money" / "… to Family"
   let group: string | undefined;
-  const gm = text.match(new RegExp(`\\s+(?:in|to|under)\\s+(${groups.join("|")})\\b`, "i"));
+  const gm = text.match(new RegExp(`\\s+(?:in|to|under)\\s+(${[...groups].sort((x, y) => y.length - x.length).map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i"));
   if (gm) {
     group = groups.find((g) => g.toLowerCase() === gm[1].toLowerCase());
     text = text.replace(gm[0], " ");

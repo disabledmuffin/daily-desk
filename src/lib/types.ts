@@ -91,10 +91,19 @@ export type Automation = "suggest" | "prepare" | "proactive";
 /** key = private access key from your Apps Script (in the connect link). */
 export type DataSource = { kind: "demo" } | { kind: "apps-script"; url: string; key: string };
 
+/** Your family, for kids' events and custody days. Stays on this device. */
+export type Family = {
+  kids: string[]; // first names, as they appear in event titles
+  withYou: string; // all-day event title meaning the kids are with you, e.g. "My Kids"
+  withOther: string; // all-day event title meaning they're with their other parent
+  otherName: string; // shown as "With …"
+};
+
 export type Settings = {
   theme: Theme;
   dataSource: DataSource;
   defaultRange: "7d" | "30d";
   calendars: Record<string, boolean>;
   automation: Automation;
+  family?: Family;
 };

@@ -107,7 +107,7 @@ export function CalendarView() {
 type GridProps = { days: Date[]; meetings: Meeting[]; isAway: (d: Date) => boolean; today: Date };
 
 function Week({ days, meetings, isAway, today }: GridProps) {
-  const { calendarColor } = useWorkspace();
+  const { calendarColor, kidOf } = useWorkspace();
   const color = (m: Meeting) => calendarColor(m.calendar ?? "Personal");
   return (
     <ol className="grid grid-cols-1 gap-3 md:grid-cols-7 md:gap-2">
@@ -127,9 +127,9 @@ function Week({ days, meetings, isAway, today }: GridProps) {
             ) : (
               <ul className="space-y-1.5">
                 {list.map((m) => (
-                  <li key={m.id} className="rounded-lg bg-bg px-2.5 py-1.5" style={{ boxShadow: `inset 3px 0 0 ${color(m)}` }}>
+                  <li key={m.id} className="rounded-lg bg-bg px-2.5 py-1.5" style={{ boxShadow: `inset 3px 0 0 ${kidOf(m)?.color ?? color(m)}` }}>
                     <span className="block text-[13px] text-muted tabular-nums">{startLabel(m)}</span>
-                    <span className="block text-[14px] leading-snug font-medium">{m.title}</span>
+                    <span className="block text-[14px] leading-snug font-medium">{kidOf(m) ? `${kidOf(m)!.name} · ${kidOf(m)!.title}` : m.title}</span>
                   </li>
                 ))}
               </ul>
