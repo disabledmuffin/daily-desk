@@ -84,3 +84,14 @@ Tim chose **Google Apps Script + a home-screen app**. He didn't want new account
 - Inbox triage is rule-based for now (questions to you, bills/renewals/confirmations, bookings; deliveries and newsletters skipped). Booking dates are guessed from the email and always shown editable before an event is added. Claude replaces the rules and writes reply drafts in the next step.
 - Waiting items live in the Sheet. "Check status" looks for a reply in the linked Gmail thread.
 - Away days = all-day events with Vacation, Away, OOO, PTO or Holiday in the title.
+
+## Kids, trips and subgroups (2026-12-28)
+
+- 12-hour clock everywhere.
+- Kids' days: the all-day events named in Settings → Kids come off the agenda and show as a week strip under the greeting, a tag on each day card and a line in the summary.
+- Kids' events: an event whose title has a child's first name gets the child's coloured initial. "Kids this week" on the right of Today groups them by child.
+- Names and event titles for kids live only in the device's settings, never in this repo. The demo uses made-up names.
+- Trips & stays: a card on the right of Today (chosen over a separate tab); the phone shows a tap-through line under Today. Flights, hotels and all-day "trip" events within 36 hours of each other form one trip. Only the next 31 days are synced for now.
+- To-do subgroups: a Google Tasks list named "Home / Garage" is the Garage subgroup of Home.
+- YNAB: later, through YNAB's API from the Apps Script with the token in Script properties.
+- Inbox actions: on hold.
