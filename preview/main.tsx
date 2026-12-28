@@ -7,7 +7,6 @@ import Today from "@/app/page";
 import Inbox from "@/app/inbox/page";
 import Todos from "@/app/todos/page";
 import Calendar from "@/app/calendar/page";
-import Waiting from "@/app/waiting/page";
 import History from "@/app/history/page";
 import Settings from "@/app/settings/page";
 import More from "@/app/more/page";
@@ -17,7 +16,6 @@ const PAGES: Record<string, () => React.ReactNode> = {
   "/inbox": Inbox,
   "/todos": Todos,
   "/calendar": Calendar,
-  "/waiting": Waiting,
   "/history": History,
   "/settings": Settings,
   "/more": More,

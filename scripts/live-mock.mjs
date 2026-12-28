@@ -87,7 +87,6 @@ if (!(await p.getByRole("button", { name: /Draft reply/ }).isVisible())) fail("d
 
 await p.goto(base + "/calendar/");
 await p.getByText("Mom's birthday").first().waitFor();
-await p.getByText("All day").first().waitFor();
 
 if (calls.some((c) => /send/i.test(JSON.stringify(c.op ?? {})))) fail("something tried to send");
 await p.goto(base + "/settings/");

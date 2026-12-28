@@ -8,10 +8,11 @@ import { appsScriptBackend } from "./backend/apps-script";
 import { demoBackend } from "./backend/demo";
 import type { Backend, RemoteSnapshot, WaitingFinding, WriteOp } from "./backend/types";
 import { findConflicts } from "./conflicts";
+import { groupLabel, groupNodes } from "./todo-groups";
 import { DEMO_FAMILY } from "./demo-data";
 import { custodyOf, custodyOn as custodyOnDay, kidOf as kidOfEvent, type Custody, type KidMatch } from "./family";
 import { isoDate, startOfDay } from "./time";
-import type { Conflict, DataSource, Family, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
+import type { Conflict, DataSource, Family, InboxItem, InboxStatus, Meeting, NavCounts, Settings, Todo, WaitingItem } from "./types";
 
 export type HistoryType = "task" | "todo" | "inbox" | "draft" | "calendar" | "waiting" | "assistant" | "settings";
 export type HistoryEntry = { id: string; at: string; type: HistoryType; text: string };
@@ -121,9 +122,18 @@ type Actions = {
   moveTask: (id: string, toIndex: number) => void;
   setInboxStatus: (id: string, status: InboxStatus, note: string, type?: HistoryType) => void;
   saveDraft: (messageId: string, body: string, note: string) => void;
+  /** Move an email's conversation to Gmail Trash. */
+  deleteEmail: (m: InboxItem) => void;
   addEvent: (m: Meeting) => void;
   addTodo: (t: Omit<Todo, "id" | "done" | "syncedAt">) => void;
   toggleTodo: (id: string) => void;
+  /** Move a to-do (and its subtasks) to another group or subgroup. */
+  moveTodo: (id: string, group: string) => void;
+  addSubtask: (parentId: string, title: string) => void;
+  addGroup: (name: string, parentId?: string) => void;
+  renameGroup: (id: string, name: string) => void;
+  /** Only for an empty group with no subgroups. */
+  deleteGroup: (id: string) => void;
   addWaiting: (w: Omit<WaitingItem, "id" | "status">) => void;
   updateWaiting: (id: string, patch: Partial<WaitingItem>, note: string) => void;
   checkWaiting: (item: WaitingItem) => Promise<WaitingFinding>;
@@ -217,6 +227,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         push({ type: "setInboxStatus", messageId: id, status });
         log(type, note);
       },
+      deleteEmail: (m) => {
+        data((d) => ({ ...d, inboxStatus: { ...d.inboxStatus, [m.id]: "deleted" } }));
+        push({ type: "trashEmail", messageId: m.id, threadId: m.threadId });
+        log("inbox", `Deleted “${m.subject}” (moved to Gmail Trash)`);
+      },
       saveDraft: (messageId, body, note) => {
         push({ type: "saveDraft", messageId, body });
         log("draft", note);
@@ -229,7 +244,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const todo: Todo = { ...t, id: uid(), done: false, syncedAt: new Date().toISOString() };
         data((d) => ({ ...d, todos: [todo, ...d.todos] }));
         push({ type: "addTodo", todo });
-        log("todo", `Added to-do “${t.title}” to ${t.group}`);
+        log("todo", `Added to-do “${t.title}” to ${groupLabel(groupNodes(read().data), t.group)}`);
       },
       toggleTodo: (id) => {
         const t = read().data.todos.find((x) => x.id === id);
@@ -237,6 +252,44 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         data((d) => ({ ...d, todos: d.todos.map((x) => (x.id === id ? { ...x, done: !x.done } : x)), plan: d.plan.map((p) => (p.id === id ? { ...p, done: !t.done } : p)) }));
         push({ type: "updateTodo", id, patch: { done: !t.done } });
         log("todo", `${t.done ? "Reopened" : "Completed"} to-do “${t.title}”`);
+      },
+      moveTodo: (id, group) => {
+        const t = read().data.todos.find((x) => x.id === id);
+        if (!t || (t.group === group && !t.parentId)) return;
+        data((d) => ({ ...d, todos: d.todos.map((x) => (x.id === id ? { ...x, group, parentId: undefined } : x.parentId === id ? { ...x, group } : x)) }));
+        push({ type: "updateTodo", id, patch: { group, parentId: "" } }); // "" clears it (undefined would be dropped in JSON)
+        log("todo", `Moved “${t.title}” to ${groupLabel(groupNodes(read().data), group)}`);
+      },
+      addSubtask: (parentId, title) => {
+        const p = read().data.todos.find((x) => x.id === parentId);
+        if (!p || !title.trim()) return;
+        const todo: Todo = { id: uid(), title: title.trim(), group: p.group, parentId, done: false, syncedAt: new Date().toISOString() };
+        data((d) => ({ ...d, todos: [...d.todos, todo] }));
+        push({ type: "addTodo", todo });
+        log("todo", `Added subtask “${todo.title}” under “${p.title}”`);
+      },
+      addGroup: (name, parentId) => {
+        const node = { id: `g-${uid()}`, name: name.trim(), ...(parentId ? { parentId } : {}) };
+        if (!node.name) return;
+        data((d) => ({ ...d, groups: [...groupNodes(d), node] }));
+        push({ type: "addGroup", group: node });
+        log("todo", parentId ? `Added subgroup “${node.name}” to ${groupLabel(groupNodes(read().data), parentId)}` : `Added group “${node.name}”`);
+      },
+      renameGroup: (id, name) => {
+        const old = groupNodes(read().data).find((g) => g.id === id);
+        if (!old || !name.trim() || name.trim() === old.name) return;
+        data((d) => ({ ...d, groups: groupNodes(d).map((g) => (g.id === id ? { ...g, name: name.trim() } : g)) }));
+        push({ type: "updateGroup", id, patch: { name: name.trim() } });
+        log("todo", `Renamed group “${old.name}” to “${name.trim()}”`);
+      },
+      deleteGroup: (id) => {
+        const d0 = read().data;
+        const nodes = groupNodes(d0);
+        const g = nodes.find((x) => x.id === id);
+        if (!g || nodes.some((x) => x.parentId === id) || d0.todos.some((t) => t.group === id && !t.done)) return;
+        data((d) => ({ ...d, groups: groupNodes(d).filter((x) => x.id !== id) }));
+        push({ type: "deleteGroup", id });
+        log("todo", `Removed group “${g.name}”`);
       },
       addWaiting: (w) => {
         const item: WaitingItem = { ...w, id: uid(), status: "waiting" };

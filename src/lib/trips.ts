@@ -1,5 +1,6 @@
 // Trips & stays: flights, hotels and trip markers from your calendar, grouped
 // into trips (outbound, stay, return) so Today can summarise them.
+import { cityFor } from "./airports";
 import type { Meeting } from "./types";
 
 export type LegKind = "flight" | "stay" | "trip";
@@ -17,19 +18,26 @@ export function legKind(m: Meeting): LegKind | null {
   return null;
 }
 
+const ROUTE = /\b([A-Z]{3})\s*(?:→|->|–|—|-|to)\s*([A-Z]{3})\b/;
+
 /** "DEN → IAH" from a flight title, if it has airport codes. */
 export function route(title: string): string | null {
-  const r = title.match(/\b([A-Z]{3})\s*(?:→|->|–|—|-|to)\s*([A-Z]{3})\b/);
+  const r = title.match(ROUTE);
   return r ? `${r[1]} → ${r[2]}` : null;
+}
+
+function codes(m: Meeting): { from: string; to: string } | null {
+  const r = m.title.match(ROUTE);
+  return r ? { from: r[1], to: r[2] } : null;
 }
 
 function destination(legs: TripLeg[]): string {
   const flight = legs.find((l) => l.kind === "flight")?.meeting;
   if (flight) {
+    const c = codes(flight);
+    if (c) return cityFor(c.to);
     const to = flight.title.match(/\bto\s+([A-Z][\p{L} .'-]+?)(?:\s*[(,·]|$)/u);
-    if (to && !/^[A-Z]{3}$/.test(to[1].trim())) return to[1].trim();
-    const code = flight.title.match(/\b[A-Z]{3}\s*(?:→|->|–|—|-|to)\s*([A-Z]{3})\b/);
-    if (code) return code[1];
+    if (to) return to[1].trim();
   }
   const trip = legs.find((l) => l.kind === "trip")?.meeting;
   if (trip) return trip.title.replace(TRIP, "").replace(/\s+/g, " ").trim() || trip.title;
@@ -38,7 +46,11 @@ function destination(legs: TripLeg[]): string {
   return stay ? stay.title.replace(/^(check[- ]?in|hotel|stay)\s*[:·-]?\s*/i, "") : "Trip";
 }
 
-/** Upcoming trips, soonest first. Legs within 36 hours of each other are one trip. */
+/**
+ * Upcoming trips, soonest first. A flight out and the flight back home (e.g.
+ * DEN → IAH, then IAH → DEN up to 3 weeks later) are one trip, with everything
+ * between them. Other travel items within 36 hours of each other are one trip.
+ */
 export function findTrips(meetings: Meeting[], now: Date): Trip[] {
   const legs = meetings
     .map((m) => ({ m, kind: legKind(m) }))
@@ -50,7 +62,9 @@ export function findTrips(meetings: Meeting[], now: Date): Trip[] {
     const s = new Date(m.start);
     const e = new Date(m.end);
     const last = trips[trips.length - 1];
-    if (last && +s <= +last.end + GAP) {
+    const home = last && openHome(last);
+    const MAX_TRIP = 21 * 86_400_000;
+    if (last && (+s <= +last.end + GAP || (home && +s - +last.start <= MAX_TRIP))) {
       last.legs.push({ kind, meeting: m });
       if (e > last.end) last.end = e;
     } else {
@@ -59,4 +73,12 @@ export function findTrips(meetings: Meeting[], now: Date): Trip[] {
   }
   trips.forEach((t) => (t.name = destination(t.legs)));
   return trips;
+}
+
+/** The home airport while a trip's return flight hasn't happened yet, else null. */
+function openHome(t: Trip): string | null {
+  const flights = t.legs.filter((l) => l.kind === "flight").map((l) => codes(l.meeting));
+  const out = flights[0];
+  if (!out) return null;
+  return flights.slice(1).some((f) => f?.to === out.from) ? null : out.from;
 }

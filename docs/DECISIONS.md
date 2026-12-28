@@ -95,3 +95,11 @@ Tim chose **Google Apps Script + a home-screen app**. He didn't want new account
 - To-do subgroups: a Google Tasks list named "Home / Garage" is the Garage subgroup of Home.
 - YNAB: later, through YNAB's API from the Apps Script with the token in Script properties.
 - Inbox actions: on hold.
+
+## Later changes (2026-12-28)
+
+- Removed: Waiting, the assistant bar and assistant settings, "Since last review". No Claude features planned for now.
+- To-do groups, subgroups and subtasks are made in Daily Desk and stored in the Sheet ("Groups" and "Todos" tabs). Google Tasks stays flat; new to-dos go in the list matching the group name, else the first list. Existing lists become groups automatically.
+- Calendar: weeks run Sunday to Saturday; all-day events sit in their own area at the top of each day, without an "All day" label. No calendar list under the title.
+- Trips: a flight out and the flight back home (up to 3 weeks apart) are one trip, named after the destination city (airport code lookup).
+- Inbox: Delete moves the whole conversation to Gmail Trash (30 days to restore).

@@ -128,10 +128,15 @@ function withLocal_(ss, snap) {
   var waiting = readWaiting_(ss);
   var inboxStatus = readInboxStatus_(ss);
   var today = isoDate_(new Date());
-  var plan = buildPlan(snap.todos, today);
+  // To-do groups, subgroups and subtasks live in the Sheet; Google Tasks stays flat.
+  var groups = ensureGroups_(ss, snap.todoGroups || []);
+  var todos = applyTodoMeta(snap.todos, readTodoMeta_(ss));
+  var plan = buildPlan(todos.map(function (t) { return Object.assign({}, t, { group: groupLabel(groups, t.group) }); }), today);
   var dayAgo = Date.now() - 24 * 3600 * 1000;
   var weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   return Object.assign({}, snap, {
+    groups: groups,
+    todos: todos,
     waiting: waiting,
     inboxStatus: inboxStatus,
     plan: plan,
@@ -148,8 +153,9 @@ function withLocal_(ss, snap) {
 // ---------------------------------------------------------------------------
 
 function readCalendars_(now) {
-  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  var end = new Date(start.getTime() + DAYS_AHEAD * 24 * 3600 * 1000);
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay()); // from Sunday, for the Calendar week
+  var end = new Date(today.getTime() + DAYS_AHEAD * 24 * 3600 * 1000);
   var defaultId = CalendarApp.getDefaultCalendar().getId();
   var calendars = CalendarApp.getAllCalendars().filter(function (c) { return !c.isHidden(); });
   // Your main calendar first: the app adds approved events there.
@@ -279,17 +285,47 @@ function applyOp_(op) {
       log_(ss, 'draft', 'Saved a draft (not sent)');
       break;
     }
+    case 'trashEmail': {
+      // Only when you tap Delete. Gmail keeps it in Trash for 30 days.
+      var thread = op.threadId ? GmailApp.getThreadById(op.threadId) : GmailApp.getMessageById(op.messageId).getThread();
+      thread.moveToTrash();
+      upsert_(tab_(ss, 'Inbox', ['messageId', 'status', 'updatedAt']), op.messageId, [op.messageId, 'deleted', new Date().toISOString()]);
+      log_(ss, 'inbox', 'Moved an email to Trash');
+      break;
+    }
     case 'setInboxStatus':
       upsert_(tab_(ss, 'Inbox', ['messageId', 'status', 'updatedAt']), op.messageId, [op.messageId, op.status, new Date().toISOString()]);
       break;
     case 'addTodo': {
+      // New to-dos go in a list with the group's name if there is one, else your first list.
       var lists = Tasks.Tasklists.list({ maxResults: 100 }).items || [];
       var list = lists.filter(function (l) { return l.title === op.todo.group; })[0] || lists[0];
       var task = { title: op.todo.title };
       if (op.todo.due) task.due = op.todo.due + 'T00:00:00.000Z';
       if (op.todo.source) task.notes = op.todo.source;
-      Tasks.Tasks.insert(task, list.id);
+      var made = Tasks.Tasks.insert(task, list.id);
+      var parent = /^[^:]+:[^:]+$/.test(String(op.todo.parentId || '')) ? op.todo.parentId : '';
+      if (op.todo.group !== list.title || parent) {
+        upsert_(todoMetaTab_(ss), list.id + ':' + made.id, [list.id + ':' + made.id, op.todo.group || '', parent]);
+      }
       buildSnapshot_(true);
+      break;
+    }
+    case 'addGroup':
+      upsert_(groupsTab_(ss), op.group.id, [op.group.id, op.group.name, op.group.parentId || '']);
+      break;
+    case 'updateGroup': {
+      var g = readGroups_(ss).filter(function (x) { return x.id === op.id; })[0];
+      if (!g) break;
+      var ng = Object.assign({}, g, op.patch);
+      upsert_(groupsTab_(ss), g.id, [g.id, ng.name, ng.parentId || '']);
+      break;
+    }
+    case 'deleteGroup': {
+      var gs = groupsTab_(ss);
+      var gids = gs.getRange(1, 1, Math.max(gs.getLastRow(), 1), 1).getDisplayValues().map(function (r) { return r[0]; });
+      var at = gids.indexOf(String(op.id));
+      if (at > 0) gs.deleteRow(at + 1);
       break;
     }
     case 'updateTodo': {
@@ -299,7 +335,14 @@ function applyOp_(op) {
       if ('done' in op.patch) patch.status = op.patch.done ? 'completed' : 'needsAction';
       if (op.patch.title) patch.title = op.patch.title;
       if (op.patch.due) patch.due = op.patch.due + 'T00:00:00.000Z';
-      Tasks.Tasks.patch(patch, parts[0], parts[1]);
+      if (Object.keys(patch).length) Tasks.Tasks.patch(patch, parts[0], parts[1]);
+      if ('group' in op.patch || 'parentId' in op.patch) {
+        var cur = readTodoMeta_(ss)[op.id] || {};
+        var cached = (readCache_(ss) || { todos: [] }).todos.filter(function (t) { return t.id === op.id; })[0];
+        var groupId = 'group' in op.patch ? op.patch.group : cur.groupId || (cached && cached.group) || '';
+        var parentId = 'parentId' in op.patch ? op.patch.parentId || '' : cur.parentId || '';
+        upsert_(todoMetaTab_(ss), op.id, [op.id, groupId, parentId]);
+      }
       break;
     }
     case 'addWaiting':
@@ -454,6 +497,28 @@ function minutesSince_(iso) {
   return (Date.now() - new Date(iso).getTime()) / 60000;
 }
 
+/** Overlays group and parent from the Sheet onto synced tasks. */
+function applyTodoMeta(todos, meta) {
+  var ids = {};
+  todos.forEach(function (t) { ids[t.id] = true; });
+  return todos.map(function (t) {
+    var m = meta[t.id];
+    if (!m) return t;
+    var out = Object.assign({}, t);
+    if (m.groupId) out.group = m.groupId;
+    if (m.parentId && ids[m.parentId] && m.parentId !== t.id) out.parentId = m.parentId;
+    return out;
+  });
+}
+
+/** "Home › Garage" for a group id. */
+function groupLabel(groups, id) {
+  var g = groups.filter(function (x) { return x.id === id; })[0];
+  if (!g) return id;
+  var p = g.parentId && groups.filter(function (x) { return x.id === g.parentId; })[0];
+  return p ? p.name + ' › ' + g.name : g.name;
+}
+
 // ---------------------------------------------------------------------------
 // Sheet storage
 // ---------------------------------------------------------------------------
@@ -500,6 +565,38 @@ function readWaiting_(ss) {
 
 function findWaiting_(ss, id) {
   return readWaiting_(ss).filter(function (w) { return w.id === id; })[0] || null;
+}
+
+function groupsTab_(ss) { return tab_(ss, 'Groups', ['id', 'name', 'parentId']); }
+function todoMetaTab_(ss) { return tab_(ss, 'Todos', ['taskId', 'groupId', 'parentId']); }
+
+function readGroups_(ss) {
+  return groupsTab_(ss).getDataRange().getDisplayValues().slice(1)
+    .filter(function (r) { return r[0]; })
+    .map(function (r) { var g = { id: r[0], name: r[1] || r[0] }; if (r[2]) g.parentId = r[2]; return g; });
+}
+
+/** Groups from the Sheet, adding one for any Google Tasks list not there yet. */
+function ensureGroups_(ss, listTitles) {
+  var groups = readGroups_(ss);
+  var have = {};
+  groups.forEach(function (g) { have[g.id] = true; });
+  var sh = groupsTab_(ss);
+  listTitles.forEach(function (t) {
+    if (have[t]) return;
+    sh.appendRow([t, t, '']);
+    groups.push({ id: t, name: t });
+    have[t] = true;
+  });
+  return groups;
+}
+
+function readTodoMeta_(ss) {
+  var out = {};
+  todoMetaTab_(ss).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
+    if (r[0]) out[r[0]] = { groupId: r[1], parentId: r[2] };
+  });
+  return out;
 }
 
 function readInboxStatus_(ss) {

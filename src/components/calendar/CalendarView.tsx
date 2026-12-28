@@ -9,7 +9,6 @@ import { Button, Card, PageHeader, Segmented, shortDate } from "@/components/ui/
 
 type View = "week" | "month";
 
-
 export function CalendarView() {
   const ws = useWorkspace();
   const [view, setView] = useState<View>("week");
@@ -22,12 +21,12 @@ export function CalendarView() {
   let days: Date[];
   let title: string;
   if (view === "week") {
-    const start = addDays(today, offset * 7);
+    const start = addDays(today, offset * 7 - today.getDay()); // weeks run Sunday to Saturday
     days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
     title = `${shortDate(isoDate(days[0]))} – ${shortDate(isoDate(days[6]))}`;
   } else {
     const first = new Date(today.getFullYear(), today.getMonth() + offset, 1);
-    const lead = (first.getDay() + 6) % 7; // weeks start on Monday
+    const lead = first.getDay(); // weeks start on Sunday
     const gridStart = addDays(first, -lead);
     const weeks = Math.ceil((lead + new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) / 7);
     days = Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i));
@@ -38,7 +37,6 @@ export function CalendarView() {
     <div className="mx-auto max-w-[1280px]">
       <PageHeader
         title="Calendar"
-        sub={`${ws.data.calendars.filter(ws.calendarVisible).join(", ")} · choose which to show in Settings`}
         right={
           <Segmented<View>
             label="View"
@@ -88,7 +86,11 @@ export function CalendarView() {
         </div>
       </div>
 
-      {view === "week" ? <Week days={days} meetings={ws.meetings} isAway={isAway} today={today} /> : <Month days={days} meetings={ws.meetings} isAway={isAway} today={today} month={days[10].getMonth()} />}
+      {view === "week" ? (
+        <Week days={days} meetings={ws.meetings} isAway={isAway} today={today} />
+      ) : (
+        <Month days={days} meetings={ws.meetings} isAway={isAway} today={today} month={days[10].getMonth()} />
+      )}
 
       <ul className="mt-5 flex flex-wrap gap-4 text-[14px] text-muted" aria-label="Calendars">
         {ws.data.calendars
@@ -125,14 +127,29 @@ function Week({ days, meetings, isAway, today }: GridProps) {
             {list.length === 0 ? (
               <p className="text-[14px] text-muted">Free</p>
             ) : (
-              <ul className="space-y-1.5">
-                {list.map((m) => (
-                  <li key={m.id} className="rounded-lg bg-bg px-2.5 py-1.5" style={{ boxShadow: `inset 3px 0 0 ${kidOf(m)?.color ?? color(m)}` }}>
-                    <span className="block text-[13px] text-muted tabular-nums">{startLabel(m)}</span>
-                    <span className="block text-[14px] leading-snug font-medium">{kidOf(m) ? `${kidOf(m)!.name} · ${kidOf(m)!.title}` : m.title}</span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                {list.some((m) => m.allDay) && (
+                  <ul className="mb-2 space-y-1 border-b border-line pb-2" aria-label="All-day">
+                    {list
+                      .filter((m) => m.allDay)
+                      .map((m) => (
+                        <li key={m.id} className="truncate rounded-md px-2 py-1 text-[13px] font-medium" style={{ background: `color-mix(in srgb, ${kidOf(m)?.color ?? color(m)} 18%, transparent)` }}>
+                          {kidOf(m) ? `${kidOf(m)!.name} · ${kidOf(m)!.title}` : m.title}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+                <ul className="space-y-1.5">
+                  {list
+                    .filter((m) => !m.allDay)
+                    .map((m) => (
+                      <li key={m.id} className="rounded-lg bg-bg px-2.5 py-1.5" style={{ boxShadow: `inset 3px 0 0 ${kidOf(m)?.color ?? color(m)}` }}>
+                        <span className="block text-[13px] text-muted tabular-nums">{startLabel(m)}</span>
+                        <span className="block text-[14px] leading-snug font-medium">{kidOf(m) ? `${kidOf(m)!.name} · ${kidOf(m)!.title}` : m.title}</span>
+                      </li>
+                    ))}
+                </ul>
+              </>
             )}
           </li>
         );
@@ -162,7 +179,11 @@ function Month({ days, meetings, isAway, today, month }: GridProps & { month: nu
           const away = isAway(d);
           const label = `${d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}: ${away ? "away, " : ""}${list.length} ${list.length === 1 ? "event" : "events"}`;
           return (
-            <li key={+d} aria-label={label} className={`min-h-[64px] border-line p-1 md:min-h-[112px] md:p-2 [&:not(:nth-child(7n))]:border-r [&:nth-child(n+8)]:border-t ${away ? "bg-away/40" : ""} ${inMonth ? "" : "opacity-40"}`}>
+            <li
+              key={+d}
+              aria-label={label}
+              className={`min-h-[64px] border-line p-1 md:min-h-[112px] md:p-2 [&:not(:nth-child(7n))]:border-r [&:nth-child(n+8)]:border-t ${away ? "bg-away/40" : ""} ${inMonth ? "" : "opacity-40"}`}
+            >
               <span className={`inline-grid h-7 w-7 place-items-center rounded-full text-[14px] tabular-nums ${isToday ? "bg-primary font-semibold text-primary-contrast" : ""}`} aria-hidden="true">
                 {d.getDate()}
               </span>
@@ -173,12 +194,18 @@ function Month({ days, meetings, isAway, today, month }: GridProps & { month: nu
                 ))}
               </span>
               <ul className="mt-1 hidden space-y-0.5 md:block" aria-hidden="true">
-                {list.slice(0, 3).map((m) => (
-                  <li key={m.id} className="flex items-center gap-1.5 truncate text-[12px]">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color(m) }} />
-                    <span className="truncate">{m.title}</span>
-                  </li>
-                ))}
+                {list.slice(0, 3).map((m) =>
+                  m.allDay ? (
+                    <li key={m.id} className="truncate rounded px-1.5 text-[12px]" style={{ background: `color-mix(in srgb, ${color(m)} 18%, transparent)` }}>
+                      {m.title}
+                    </li>
+                  ) : (
+                    <li key={m.id} className="flex items-center gap-1.5 truncate text-[12px]">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color(m) }} />
+                      <span className="truncate">{m.title}</span>
+                    </li>
+                  ),
+                )}
                 {list.length > 3 && <li className="text-[12px] text-muted">+{list.length - 3} more</li>}
               </ul>
             </li>

@@ -27,7 +27,6 @@ for (const [dev, w, h, m] of [["desktop", 1440, 900, false], ["phone", 390, 844,
   });
   await shoot(ctx, "/calendar", `calendar-week-${dev}`);
   await shoot(ctx, "/calendar", `calendar-month-${dev}`, (p) => p.getByRole("radio", { name: "Month" }).click());
-  await shoot(ctx, "/waiting", `waiting-${dev}`, (p) => p.getByRole("button", { name: /Check status/ }).nth(1).click());
   await shoot(ctx, "/settings", `settings-${dev}`);
   await shoot(ctx, "/history", `history-${dev}`);
   await shoot(ctx, "/", `today-${dev}`);

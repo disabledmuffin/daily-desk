@@ -6,7 +6,6 @@ import type { Meeting } from "@/lib/types";
 import { useWorkspace } from "@/lib/workspace";
 import { PlanToday } from "./PlanToday";
 import { RANGES, RangeTabs, type Range } from "./RangeTabs";
-import { SinceLastReview } from "./SinceLastReview";
 import { DayAgenda, TodayAgenda } from "./Agenda";
 import { CustodyStrip, KidsCard } from "./Kids";
 import { TripChip, TripsCard } from "./Trips";
@@ -84,11 +83,8 @@ export function TodayView() {
         </aside>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
+      <div className="mt-10 max-w-[760px]">
         <PlanToday />
-        <div className="space-y-10">
-          <SinceLastReview stats={ws.data.review} />
-        </div>
       </div>
     </div>
   );

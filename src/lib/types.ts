@@ -54,12 +54,16 @@ export type InboxItem = {
   /** For flights, hotels, appointments: the calendar event we'd suggest. */
   suggestedEvent?: { title: string; start: string; end: string; location?: string; guessed?: boolean };
   link?: string; // open the thread in Gmail
+  threadId?: string;
   draft?: string; // suggested reply text
 };
 
-export type InboxStatus = "open" | "dismissed" | "todo" | "waiting" | "drafted" | "event-added";
+export type InboxStatus = "open" | "dismissed" | "todo" | "waiting" | "drafted" | "event-added" | "deleted";
 
-export type TodoGroup = string;
+export type TodoGroup = string; // a group id (for groups from Google Tasks lists, the list name)
+
+/** A to-do group or subgroup. Lives in Daily Desk (your Sheet), not in Google Tasks. */
+export type TodoGroupNode = { id: string; name: string; parentId?: string };
 
 export type Todo = {
   id: string;
@@ -68,6 +72,7 @@ export type Todo = {
   due?: string; // YYYY-MM-DD
   done: boolean;
   source?: string; // e.g. "From email: …"
+  parentId?: string; // set on a subtask: the to-do it belongs to
   syncedAt?: string; // last Google Tasks sync (demo)
 };
 

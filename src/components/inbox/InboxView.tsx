@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlus, Check, Clock, ExternalLink, ListTodo, PenLine, Sparkle, Undo2, X } from "lucide-react";
+import { CalendarPlus, Check, ExternalLink, ListTodo, PenLine, Sparkle, Trash2, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { formatClock } from "@/lib/time";
 import type { InboxItem, InboxKind, InboxStatus } from "@/lib/types";
@@ -14,6 +14,7 @@ const STATUS_TEXT: Record<Exclude<InboxStatus, "open">, string> = {
   dismissed: "Dismissed",
   todo: "Made a to-do",
   waiting: "Moved to Waiting",
+  deleted: "Deleted (in Gmail Trash for 30 days)",
   drafted: "Draft saved in Gmail",
   "event-added": "Added to calendar",
 };
@@ -35,10 +36,6 @@ export function InboxView() {
   function makeTodo(m: InboxItem) {
     ws.addTodo({ title: m.kind === "reply" ? `Reply to ${m.from}: ${m.subject}` : m.needed.replace(/\.$/, ""), group: pickGroup(/bill|pay|\$/i.test(m.needed) ? "Money" : "Errands", ws.data.todoGroups), due: m.deadline, source: `From email: ${m.subject}` });
     ws.setInboxStatus(m.id, "todo", `Made a to-do from “${m.subject}”`);
-  }
-  function toWaiting(m: InboxItem) {
-    ws.addWaiting({ who: m.from, what: m.subject, since: new Date().toISOString().slice(0, 10), expectedBy: m.deadline });
-    ws.setInboxStatus(m.id, "waiting", `Moved “${m.subject}” to Waiting`);
   }
   function saveDraft(m: InboxItem) {
     ws.saveDraft(m.id, drafts[m.id] ?? m.draft ?? "", `Saved a reply draft to Gmail for “${m.subject}” (not sent)`);
@@ -120,8 +117,8 @@ export function InboxView() {
                     <Button size="sm" onClick={() => makeTodo(m)}>
                       <ListTodo size={16} aria-hidden="true" /> Make to-do
                     </Button>
-                    <Button size="sm" onClick={() => toWaiting(m)}>
-                      <Clock size={16} aria-hidden="true" /> Move to Waiting
+                    <Button variant="ghost" size="sm" onClick={() => ws.deleteEmail(m)} title="Moves the whole conversation to Gmail Trash">
+                      <Trash2 size={16} aria-hidden="true" /> Delete
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "dismissed", `Dismissed “${m.subject}”`)}>
                       <X size={16} aria-hidden="true" /> Dismiss
@@ -200,9 +197,16 @@ export function InboxView() {
                         Open in Gmail <ExternalLink size={14} aria-hidden="true" />
                       </a>
                     )}
+                    {st === "deleted" && (
+                      <a href="https://mail.google.com/mail/#trash" target="_blank" rel="noreferrer" className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-semibold text-primary">
+                        Open Trash <ExternalLink size={14} aria-hidden="true" />
+                      </a>
+                    )}
+                    {st !== "deleted" && (
                     <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "open", `Put “${m.subject}” back in Inbox actions`)}>
                       <Undo2 size={16} aria-hidden="true" /> Undo
                     </Button>
+                    )}
                   </li>
                 );
               })}
@@ -211,7 +215,7 @@ export function InboxView() {
         </section>
       )}
 
-      <p className="mt-8 text-[14px] text-muted">Daily Desk never sends email. Replies wait in your Gmail drafts until you send them yourself.</p>
+      <p className="mt-8 text-[14px] text-muted">Daily Desk never sends email. Replies wait in your Gmail drafts until you send them yourself. Delete moves the whole conversation to Gmail Trash, where you can restore it for 30 days.</p>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // Today: the demo backend (everything in the browser). Later: the Apps Script
 // backend (your Google account, synced hourly). Screens never talk to either
 // directly; they read the workspace store, which talks to the active backend.
-import type { InboxItem, InboxStatus, Meeting, PlanTask, ReviewStats, Todo, WaitingItem } from "../types";
+import type { InboxItem, InboxStatus, Meeting, PlanTask, ReviewStats, Todo, TodoGroupNode, WaitingItem } from "../types";
 
 /** Everything the screens show. A backend returns this on each sync. */
 export type RemoteSnapshot = {
@@ -13,7 +13,8 @@ export type RemoteSnapshot = {
   awayDays: string[]; // YYYY-MM-DD
   inbox: InboxItem[];
   inboxStatus: Record<string, InboxStatus>;
-  todoGroups: string[];
+  todoGroups: string[]; // Google Tasks list names
+  groups?: TodoGroupNode[]; // groups and subgroups made in Daily Desk (newer scripts)
   todos: Todo[];
   waiting: WaitingItem[];
   plan: PlanTask[];
@@ -25,8 +26,12 @@ export type WriteOp =
   | { type: "addEvent"; event: Meeting } // only after you confirm in the app
   | { type: "saveDraft"; messageId: string; body: string } // Gmail draft, never sent
   | { type: "setInboxStatus"; messageId: string; status: InboxStatus }
+  | { type: "trashEmail"; messageId: string; threadId?: string } // to Gmail Trash (recoverable for 30 days), only when you tap Delete
   | { type: "addTodo"; todo: Todo }
   | { type: "updateTodo"; id: string; patch: Partial<Todo> }
+  | { type: "addGroup"; group: TodoGroupNode }
+  | { type: "updateGroup"; id: string; patch: Partial<Omit<TodoGroupNode, "id">> }
+  | { type: "deleteGroup"; id: string }
   | { type: "addWaiting"; item: WaitingItem }
   | { type: "updateWaiting"; id: string; patch: Partial<WaitingItem> };
 

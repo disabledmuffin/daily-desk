@@ -21,10 +21,23 @@ describe("findTrips", () => {
     expect(trips).toHaveLength(2);
     expect(trips[0].name).toBe("Portland");
     expect(trips[0].legs.map((l) => l.kind)).toEqual(["flight", "stay", "flight"]);
-    expect(trips[1].name).toBe("SEA");
+    expect(trips[1].name).toBe("Seattle");
   });
   it("reads routes", () => {
     expect(route("Flight DEN -> IAH")).toBe("DEN → IAH");
     expect(route("Flight to Portland")).toBeNull();
+  });
+  it("pairs a flight out with the flight home, days apart, and names it by city", () => {
+    const trips = findTrips(
+      [
+        ev("AS123 DEN → PDX (Alaska)", new Date(2027, 0, 10, 8), new Date(2027, 0, 10, 10)),
+        ev("Dinner with friends", new Date(2027, 0, 11, 19), new Date(2027, 0, 11, 21)),
+        ev("AS456 PDX → DEN (Alaska)", new Date(2027, 0, 14, 17), new Date(2027, 0, 14, 20)),
+        ev("WN9 DEN → PHX", new Date(2027, 0, 20, 9), new Date(2027, 0, 20, 11)),
+      ],
+      now,
+    );
+    expect(trips.map((t) => t.name)).toEqual(["Portland", "Phoenix"]);
+    expect(trips[0].legs).toHaveLength(2);
   });
 });

@@ -2,27 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { parseConnect } from "@/lib/backend/apps-script";
-import type { Automation, Settings, Theme } from "@/lib/types";
+import type { Settings, Theme } from "@/lib/types";
 import { useWorkspace } from "@/lib/workspace";
 import { Button, Card, Chip, PageHeader, Segmented } from "@/components/ui/kit";
 
-const AUTOMATION: { id: Automation; label: string; text: string }[] = [
-  {
-    id: "suggest",
-    label: "Suggest only",
-    text: "Nothing happens until you ask.",
-  },
-  {
-    id: "prepare",
-    label: "Prepare",
-    text: "Sorts your inbox and prepares to-dos and reply drafts for you to review.",
-  },
-  {
-    id: "proactive",
-    label: "Proactive",
-    text: "Also checks on Waiting items by itself.",
-  },
-];
 
 const SCOPES = [
   [
@@ -285,40 +268,6 @@ export function SettingsView() {
           <FamilyForm />
         </Section>
 
-        <Section
-          title="Assistant"
-          hint="Sending email and changing your calendar always need your tap, at every level."
-        >
-          <div
-            role="radiogroup"
-            aria-label="Automation level"
-            className="space-y-2"
-          >
-            {AUTOMATION.map((a) => (
-              <label
-                key={a.id}
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${s.automation === a.id ? "border-primary bg-primary-soft/50" : "border-line"}`}
-              >
-                <input
-                  type="radio"
-                  name="automation"
-                  checked={s.automation === a.id}
-                  onChange={() =>
-                    set(
-                      { automation: a.id },
-                      `Assistant level set to “${a.label}”`,
-                    )
-                  }
-                  className="mt-1 h-5 w-5 accent-[var(--primary)]"
-                />
-                <span>
-                  <span className="block font-semibold">{a.label}</span>
-                  <span className="block text-[14px] text-muted">{a.text}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </Section>
 
         <Section
           title="Google permissions"

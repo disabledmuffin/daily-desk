@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(readFileSync(new URL("./Code.gs", import.meta.url), "utf8"), ctx);
-const { classifyEmail, awayDays, buildPlan, displayName, guessEvent } = ctx;
+const { classifyEmail, awayDays, buildPlan, displayName, guessEvent, applyTodoMeta, groupLabel } = ctx;
 
 const base = { me: "tim@example.com", to: "tim@example.com", lastFromMe: false, important: false };
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -73,5 +73,18 @@ describe("guessEvent", () => {
     const e = guessEvent("Hotel booking", "Thanks for booking with us.", now);
     expect(new Date(e.start).getTime()).toBe(new Date(2026, 11, 25, 9).getTime());
     expect(e.guessed).toBe(true);
+  });
+});
+
+describe("to-do structure", () => {
+  it("overlays groups and subtasks from the Sheet", () => {
+    const todos = [{ id: "L:1", title: "Garage", group: "My Tasks" }, { id: "L:2", title: "Hooks", group: "My Tasks" }];
+    const out = applyTodoMeta(todos, { "L:2": { groupId: "g1", parentId: "L:1" }, "L:1": { groupId: "", parentId: "L:404" } });
+    expect(plain(out)).toEqual([{ id: "L:1", title: "Garage", group: "My Tasks" }, { id: "L:2", title: "Hooks", group: "g1", parentId: "L:1" }]);
+  });
+  it("labels subgroups with their parent", () => {
+    const groups = [{ id: "Home", name: "Home" }, { id: "g1", name: "Garage", parentId: "Home" }];
+    expect(groupLabel(groups, "g1")).toBe("Home › Garage");
+    expect(groupLabel(groups, "Home")).toBe("Home");
   });
 });
