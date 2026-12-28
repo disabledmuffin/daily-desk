@@ -52,8 +52,10 @@ export function formatDuration(min: number): string {
   return `${m}m`;
 }
 
+/** 12-hour clock: "9:05 AM", "3:30 PM". */
 export function formatClock(d: Date): string {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const h = d.getHours() % 12 || 12;
+  return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`;
 }
 
 export function greeting(now: Date): string {

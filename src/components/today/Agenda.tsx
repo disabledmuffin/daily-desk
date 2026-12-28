@@ -31,7 +31,7 @@ export function TodayAgenda({ day, meetings, now, away }: { day: Date; meetings:
                 key={m.id}
                 className={`flex min-h-[60px] items-center gap-4 border-line py-3 not-last:border-b ${past ? "opacity-55" : ""}`}
               >
-                <span className="w-[104px] shrink-0 text-[15px] text-muted tabular-nums md:w-[120px] md:text-[16px]">
+                <span className="w-[92px] shrink-0 text-[15px] leading-tight text-muted tabular-nums md:w-[170px] md:text-[16px]">
                   {m.allDay ? "All day" : `${formatClock(s)} – ${formatClock(e)}`}
                 </span>
                 <span className={`h-9 w-1 shrink-0 rounded-full ${next ? "bg-primary" : "bg-chart"}`} aria-hidden="true" />
@@ -79,7 +79,7 @@ export function DayAgenda({ days, meetings, isAway }: { days: Date[]; meetings: 
                 {list.map((m) => (
                   <li key={m.id} className="flex items-center gap-3 text-[15px]">
                     <CalendarDays size={16} strokeWidth={1.6} className="shrink-0 text-primary" aria-hidden="true" />
-                    <span className="w-12 shrink-0 text-muted tabular-nums">{startLabel(m)}</span>
+                    <span className="w-[70px] shrink-0 text-muted tabular-nums">{startLabel(m)}</span>
                     <span className="min-w-0 truncate">{m.title}</span>
                   </li>
                 ))}

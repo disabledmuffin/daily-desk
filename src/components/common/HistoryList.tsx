@@ -2,6 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useState } from "react";
+import { formatClock } from "@/lib/time";
 import { useWorkspace, type HistoryType } from "@/lib/workspace";
 import { Card, EmptyState } from "@/components/ui/kit";
 
@@ -63,7 +64,7 @@ export function HistoryList() {
                 {entries.map((h) => (
                   <li key={h.id} className="flex gap-4 border-line px-4 py-3 not-last:border-b">
                     <time dateTime={h.at} className="w-14 shrink-0 text-[14px] text-muted tabular-nums">
-                      {new Date(h.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}
+                      {formatClock(new Date(h.at))}
                     </time>
                     <span className="min-w-0">
                       {h.text}
