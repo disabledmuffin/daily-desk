@@ -123,7 +123,9 @@ type Actions = {
   setInboxStatus: (id: string, status: InboxStatus, note: string, type?: HistoryType) => void;
   saveDraft: (messageId: string, body: string, note: string) => void;
   /** Move an email's conversation to Gmail Trash. */
-  deleteEmail: (m: InboxItem) => void;
+  deleteEmail: (m: Pick<InboxItem, "id" | "subject" | "threadId">) => void;
+  /** Save the email's receipt (or a PDF of it) to the receipts folder. Returns what was saved. */
+  saveReceipt: (m: Pick<InboxItem, "id" | "subject">) => Promise<string[]>;
   addEvent: (m: Meeting) => void;
   addTodo: (t: Omit<Todo, "id" | "done" | "syncedAt">) => void;
   toggleTodo: (id: string) => void;
@@ -231,6 +233,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         data((d) => ({ ...d, inboxStatus: { ...d.inboxStatus, [m.id]: "deleted" } }));
         push({ type: "trashEmail", messageId: m.id, threadId: m.threadId });
         log("inbox", `Deleted “${m.subject}” (moved to Gmail Trash)`);
+      },
+      saveReceipt: async (m) => {
+        const done = read().data.receipts?.[m.id];
+        if (done) return done;
+        const r = await backendFor(read().settings).saveReceipt(m.id);
+        data((d) => ({ ...d, receipts: { ...d.receipts, [m.id]: r.files } }));
+        if (!r.already) log("inbox", `Saved ${r.files.join(", ")} to receipts from “${m.subject}”`);
+        return r.files;
       },
       saveDraft: (messageId, body, note) => {
         push({ type: "saveDraft", messageId, body });

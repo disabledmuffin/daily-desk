@@ -58,6 +58,17 @@ export type InboxItem = {
   draft?: string; // suggested reply text
 };
 
+/** Any recent inbox email (for All mail and Save receipt). */
+export type MailItem = {
+  id: string;
+  threadId?: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  link?: string;
+  attachments?: number;
+};
+
 export type InboxStatus = "open" | "dismissed" | "todo" | "waiting" | "drafted" | "event-added" | "deleted";
 
 export type TodoGroup = string; // a group id (for groups from Google Tasks lists, the list name)

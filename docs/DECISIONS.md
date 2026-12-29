@@ -103,3 +103,4 @@ Tim chose **Google Apps Script + a home-screen app**. He didn't want new account
 - Calendar: weeks run Sunday to Saturday; all-day events sit in their own area at the top of each day, without an "All day" label. No calendar list under the title.
 - Trips: a flight out and the flight back home (up to 3 weeks apart) are one trip, named after the destination city (airport code lookup).
 - Inbox: Delete moves the whole conversation to Gmail Trash (30 days to restore).
+- Save receipt (any inbox email, including the new "All mail" view of the last 14 days): saves attachments that are PDFs/images named like a bill or receipt; if none, the only PDF when the subject is about a bill; otherwise a PDF of the email. Goes to the folder in the RECEIPTS_FOLDER script property (path from My Drive, kept out of this repo). Each email is saved at most once (Sheet tab "Receipts").

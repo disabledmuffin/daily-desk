@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(readFileSync(new URL("./Code.gs", import.meta.url), "utf8"), ctx);
-const { classifyEmail, awayDays, buildPlan, displayName, guessEvent, applyTodoMeta, groupLabel } = ctx;
+const { classifyEmail, awayDays, buildPlan, displayName, guessEvent, applyTodoMeta, groupLabel, pickReceiptAttachments, safeName } = ctx;
 
 const base = { me: "tim@example.com", to: "tim@example.com", lastFromMe: false, important: false };
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -86,5 +86,22 @@ describe("to-do structure", () => {
     const groups = [{ id: "Home", name: "Home" }, { id: "g1", name: "Garage", parentId: "Home" }];
     expect(groupLabel(groups, "g1")).toBe("Home › Garage");
     expect(groupLabel(groups, "Home")).toBe("Home");
+  });
+});
+
+describe("pickReceiptAttachments", () => {
+  const pdf = (name, size = 50000) => ({ name, type: "application/pdf", size });
+  it("takes attachments named like a receipt or bill", () => {
+    expect(plain(pickReceiptAttachments([{ name: "logo.png", type: "image/png", size: 900 }, pdf("Invoice-1042.pdf"), pdf("terms.pdf")], "Thanks"))).toEqual([1]);
+  });
+  it("takes the only PDF when the subject is about a bill", () => {
+    expect(plain(pickReceiptAttachments([pdf("scan_0012.pdf")], "Your statement is ready"))).toEqual([0]);
+  });
+  it("falls back to the email when nothing fits", () => {
+    expect(plain(pickReceiptAttachments([pdf("a.pdf"), pdf("b.pdf")], "Your statement"))).toEqual([]);
+    expect(plain(pickReceiptAttachments([], "Receipt for your order"))).toEqual([]);
+  });
+  it("makes safe file names", () => {
+    expect(safeName('2026-12-28 Re: Bill / "Dec"')).toBe("2026-12-28 Re- Bill - -Dec-");
   });
 });

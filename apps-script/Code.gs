@@ -21,6 +21,7 @@ var APP_URL = 'https://disabledmuffin.github.io/daily-desk/';
 var DAYS_AHEAD = 31;
 var INBOX_DAYS = 7;
 var CACHE_MAX_AGE_MIN = 15;
+var RECENT_DAYS = 14;
 
 // ---------------------------------------------------------------------------
 // Setup & maintenance (run these from the Apps Script editor)
@@ -80,6 +81,8 @@ function doPost(e) {
       case 'apply':
         applyOp_(req.op || {});
         return json_({ ok: true });
+      case 'saveReceipt':
+        return json_({ ok: true, data: saveReceipt_(String(req.messageId || '')) });
       case 'checkWaiting':
         return json_({ ok: true, data: checkWaiting_(req.id) });
       default:
@@ -113,6 +116,7 @@ function buildSnapshot_(force) {
       meetings: cal.meetings,
       awayDays: cal.awayDays,
       inbox: readInbox_(now),
+      recent: readRecent_(),
       todoGroups: tasks.groups,
       todos: tasks.todos,
     };
@@ -135,6 +139,7 @@ function withLocal_(ss, snap) {
   var dayAgo = Date.now() - 24 * 3600 * 1000;
   var weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   return Object.assign({}, snap, {
+    receipts: readReceipts_(ss),
     groups: groups,
     todos: todos,
     waiting: waiting,
@@ -218,6 +223,85 @@ function readInbox_(now) {
       link: 'https://mail.google.com/mail/u/0/#all/' + t.getId(),
     }));
     if (item.kind === 'event') item.suggestedEvent = guessEvent(last.getSubject(), last.getPlainBody().slice(0, 3000), now);
+  });
+  return out;
+}
+
+/** Every recent inbox conversation (any category), for "All mail" and Save receipt. */
+function readRecent_() {
+  return GmailApp.search('in:inbox newer_than:' + RECENT_DAYS + 'd', 0, 60).map(function (t) {
+    var msgs = t.getMessages();
+    var last = msgs[msgs.length - 1];
+    var atts = last.getAttachments({ includeInlineImages: false });
+    return {
+      id: last.getId(),
+      threadId: t.getId(),
+      from: displayName(last.getFrom()),
+      subject: last.getSubject() || '(No subject)',
+      receivedAt: last.getDate().toISOString(),
+      link: 'https://mail.google.com/mail/u/0/#all/' + t.getId(),
+      attachments: atts.length,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Receipts: copy a bill/receipt (or a PDF of the email) into your receipts folder.
+// The folder is a Script property, RECEIPTS_FOLDER, e.g. "Expenses/Receipts"
+// (a path from My Drive), so it isn't in this public code.
+// ---------------------------------------------------------------------------
+
+function saveReceipt_(messageId) {
+  var ss = sheet_();
+  var done = readReceipts_(ss)[messageId];
+  if (done) return { files: done, already: true }; // never add the same email twice
+  var folder = receiptsFolder_();
+  var msg = GmailApp.getMessageById(messageId);
+  var date = Utilities.formatDate(msg.getDate(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var atts = msg.getAttachments({ includeInlineImages: false });
+  var picks = pickReceiptAttachments(atts.map(function (a) { return { name: a.getName(), type: a.getContentType(), size: a.getSize() }; }), msg.getSubject());
+  var names = [];
+  if (picks.length) {
+    picks.forEach(function (i) {
+      var blob = atts[i].copyBlob();
+      var name = safeName(date + ' ' + atts[i].getName());
+      folder.createFile(blob.setName(name));
+      names.push(name);
+    });
+  } else {
+    var name = safeName(date + ' ' + (msg.getSubject() || 'Email')) + '.pdf';
+    folder.createFile(emailPdf_(msg).setName(name));
+    names.push(name);
+  }
+  upsert_(tab_(ss, 'Receipts', ['messageId', 'files', 'savedAt']), messageId, [messageId, names.join(' | '), new Date().toISOString()]);
+  log_(ss, 'receipt', 'Saved ' + names.join(', ') + ' to receipts');
+  return { files: names, already: false };
+}
+
+function receiptsFolder_() {
+  var path = String(PropertiesService.getScriptProperties().getProperty('RECEIPTS_FOLDER') || '').trim();
+  if (!path) throw new Error('Set the receipts folder first: in the script editor, Project Settings → Script properties → add RECEIPTS_FOLDER with the folder path from My Drive, like "Expenses/Receipts".');
+  var folder = DriveApp.getRootFolder();
+  path.split('/').map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (part) {
+    var it = folder.getFoldersByName(part);
+    if (!it.hasNext()) throw new Error('Couldn’t find the folder “' + part + '” in ' + path + '. Check RECEIPTS_FOLDER in Script properties.');
+    folder = it.next();
+  });
+  return folder;
+}
+
+function emailPdf_(msg) {
+  var esc = function (x) { return String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var html = '<html><body style="font-family:Arial,sans-serif;font-size:12px">' +
+    '<p><b>From:</b> ' + esc(msg.getFrom()) + '<br><b>To:</b> ' + esc(msg.getTo()) + '<br><b>Date:</b> ' + esc(msg.getDate()) +
+    '<br><b>Subject:</b> ' + esc(msg.getSubject()) + '</p><hr>' + (msg.getBody() || '<pre>' + esc(msg.getPlainBody()) + '</pre>') + '</body></html>';
+  return Utilities.newBlob(html, 'text/html', 'email.html').getAs('application/pdf');
+}
+
+function readReceipts_(ss) {
+  var out = {};
+  tab_(ss, 'Receipts', ['messageId', 'files', 'savedAt']).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
+    if (r[0]) out[r[0]] = r[1].split(' | ');
   });
   return out;
 }
@@ -495,6 +579,30 @@ function isoDate_(d) {
 
 function minutesSince_(iso) {
   return (Date.now() - new Date(iso).getTime()) / 60000;
+}
+
+var RECEIPT_WORDS = /(receipt|invoice|bill|statement|order|payment|paid|copay|co-pay|eob|explanation.of.benefits|visit|summary|charge|tuition|fee|registration)/i;
+var RECEIPT_TYPES = /^(application\/pdf|image\/(png|jpe?g|heic|heif|gif|webp))$/i;
+
+/**
+ * Which attachments to save as the receipt: PDFs or images whose name looks like
+ * a bill or receipt. If none are named that way but the subject is about a
+ * receipt/bill and there is exactly one PDF, that one. Otherwise none (the
+ * email itself is saved as a PDF).
+ */
+function pickReceiptAttachments(atts, subject) {
+  var ok = [];
+  atts.forEach(function (a, i) {
+    if (RECEIPT_TYPES.test(a.type) && a.size > 2000 && RECEIPT_WORDS.test(a.name)) ok.push(i);
+  });
+  if (ok.length) return ok;
+  var pdfs = [];
+  atts.forEach(function (a, i) { if (/pdf/i.test(a.type)) pdfs.push(i); });
+  return pdfs.length === 1 && RECEIPT_WORDS.test(subject || '') ? pdfs : [];
+}
+
+function safeName(s) {
+  return String(s).replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
 /** Overlays group and parent from the Sheet onto synced tasks. */

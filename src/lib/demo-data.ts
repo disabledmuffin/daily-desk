@@ -1,6 +1,6 @@
 // Seeded "Demo workspace" data (spec §7, Phase 1). Dates are generated relative
 // to today so the demo always looks current. Nothing here touches Google.
-import type { DaySummary, Family, InboxItem, Meeting, NavCounts, PlanTask, ReviewStats, Todo, WaitingItem } from "./types";
+import type { DaySummary, Family, InboxItem, MailItem, Meeting, NavCounts, PlanTask, ReviewStats, Todo, WaitingItem } from "./types";
 import { addDays, atTime, isoDate, startOfDay } from "./time";
 
 type Slot = [title: string, start: string, end: string];
@@ -213,3 +213,15 @@ export const DEMO_STATUS_FINDINGS: Record<string, { resolved: boolean; evidence:
 };
 
 export const DEMO_CALENDARS = ["Personal", "Family", "Work"] as const;
+
+/** Every recent inbox email in the demo, flagged or not. */
+export function demoRecent(now = new Date()): MailItem[] {
+  const ago = (h: number) => new Date(+now - h * 3_600_000).toISOString();
+  return [
+    { id: "r1", from: "Westside Pediatrics", subject: "Your visit receipt", receivedAt: ago(3), attachments: 1 },
+    { id: "r2", from: "City Rec Center", subject: "Registration confirmed: Spring swim", receivedAt: ago(20), attachments: 0 },
+    { id: "r3", from: "Sam", subject: "Photos from Saturday", receivedAt: ago(30), attachments: 6 },
+    { id: "r4", from: "Corner Pharmacy", subject: "Order ready for pickup", receivedAt: ago(52), attachments: 0 },
+    ...demoInbox(now).map((m) => ({ id: m.id, from: m.from, subject: m.subject, receivedAt: m.receivedAt, attachments: 0 })),
+  ].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+}

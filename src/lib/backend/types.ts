@@ -2,7 +2,7 @@
 // Today: the demo backend (everything in the browser). Later: the Apps Script
 // backend (your Google account, synced hourly). Screens never talk to either
 // directly; they read the workspace store, which talks to the active backend.
-import type { InboxItem, InboxStatus, Meeting, PlanTask, ReviewStats, Todo, TodoGroupNode, WaitingItem } from "../types";
+import type { InboxItem, InboxStatus, MailItem, Meeting, PlanTask, ReviewStats, Todo, TodoGroupNode, WaitingItem } from "../types";
 
 /** Everything the screens show. A backend returns this on each sync. */
 export type RemoteSnapshot = {
@@ -12,6 +12,8 @@ export type RemoteSnapshot = {
   meetings: Meeting[];
   awayDays: string[]; // YYYY-MM-DD
   inbox: InboxItem[];
+  recent?: MailItem[]; // every recent inbox email
+  receipts?: Record<string, string[]>; // messageId → files saved to the receipts folder
   inboxStatus: Record<string, InboxStatus>;
   todoGroups: string[]; // Google Tasks list names
   groups?: TodoGroupNode[]; // groups and subgroups made in Daily Desk (newer scripts)
@@ -36,6 +38,7 @@ export type WriteOp =
   | { type: "updateWaiting"; id: string; patch: Partial<WaitingItem> };
 
 export type WaitingFinding = { resolved: boolean; evidence: string };
+export type ReceiptResult = { files: string[]; already: boolean };
 
 export interface Backend {
   kind: "demo" | "apps-script";
@@ -48,4 +51,6 @@ export interface Backend {
   apply(op: WriteOp): Promise<void>;
   /** Look for a reply or other sign that a Waiting item is done. */
   checkWaiting(item: WaitingItem): Promise<WaitingFinding>;
+  /** Copy an email's receipt (or a PDF of it) to your receipts folder. Never twice. */
+  saveReceipt(messageId: string): Promise<ReceiptResult>;
 }

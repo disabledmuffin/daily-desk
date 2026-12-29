@@ -3,7 +3,7 @@
 // it with a private key that arrives in your one-time connect link.
 // Protocol: POST text/plain JSON { action, key, ... } to the web app URL
 // (text/plain avoids a CORS preflight, which Apps Script can't answer).
-import type { Backend, RemoteSnapshot, WaitingFinding, WriteOp } from "./types";
+import type { Backend, ReceiptResult, RemoteSnapshot, WaitingFinding, WriteOp } from "./types";
 import type { WaitingItem } from "../types";
 
 export const EMPTY_SNAPSHOT: RemoteSnapshot = {
@@ -46,6 +46,7 @@ export function appsScriptBackend(opts: { url: string; key: string }): Backend {
     sync: () => call<RemoteSnapshot>("sync"),
     apply: (op: WriteOp) => call<void>("apply", { op }),
     checkWaiting: (item: WaitingItem) => call<WaitingFinding>("checkWaiting", { id: item.id }),
+    saveReceipt: (messageId: string) => call<ReceiptResult>("saveReceipt", { messageId }),
   };
 }
 

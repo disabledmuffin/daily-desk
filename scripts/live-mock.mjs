@@ -24,6 +24,8 @@ const snapshot = {
     { id: "g2", threadId: "t2", from: "Jo", subject: "Brunch?", receivedAt: iso(day(0, 9)), kind: "reply", needed: "Saturday or Sunday?", reason: "A direct question", draft: "" },
   ],
   inboxStatus: {},
+  recent: [{ id: "g9", threadId: "t9", from: "Clinic", subject: "Visit receipt", receivedAt: iso(day(0, 7)), attachments: 1 }],
+  receipts: {},
   todoGroups: ["My Tasks", "Home"],
   todos: [
     { id: "L1:T1", title: "Pay water bill", group: "My Tasks", due: ymd(day(-2)), done: false },
@@ -43,7 +45,7 @@ await p.route(SCRIPT, async (route) => {
   const body = JSON.parse(route.request().postData() || "{}");
   calls.push(body);
   if (body.key !== KEY) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: false, error: "Not authorised" }) });
-  const data = body.action === "sync" ? snapshot : body.action === "checkWaiting" ? { resolved: false, evidence: "none" } : undefined;
+  const data = body.action === "sync" ? snapshot : body.action === "saveReceipt" ? { files: ["2026-12-28 Invoice.pdf"], already: false } : undefined;
   await route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ ok: true, data }) });
 });
 
@@ -84,6 +86,12 @@ await p.waitForTimeout(300);
 const ev = calls.find((c) => c.op?.type === "addEvent");
 if (!ev || ev.op.event.title !== "Flight DEN → SFO") fail("addEvent wrong: " + JSON.stringify(ev));
 if (!(await p.getByRole("button", { name: /Draft reply/ }).isVisible())) fail("draft button missing for empty draft");
+
+await p.getByRole("radio", { name: "All mail" }).click();
+await p.getByRole("button", { name: /Save receipt/ }).click();
+await p.getByText("Saved to receipts").waitFor();
+const rc = calls.filter((c) => c.action === "saveReceipt");
+if (rc.length !== 1 || rc[0].messageId !== "g9") fail("saveReceipt call wrong: " + JSON.stringify(rc));
 
 await p.goto(base + "/calendar/");
 await p.getByText("Mom's birthday").first().waitFor();

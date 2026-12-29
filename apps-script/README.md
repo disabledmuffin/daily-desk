@@ -48,14 +48,20 @@ Gmail drafts are only made when you tap the button in the app.
 
 Because this lives in Script properties, pasting a newer `Code.gs` later keeps it.
 
-## 4. Run setup
+## 4. (Optional) Receipts folder
+
+To use **Save receipt** in the Inbox, add another script property named
+`RECEIPTS_FOLDER` with the folder's path from My Drive, using `/` between
+folders (for example `Expenses/Receipts`). The folder must already exist.
+
+## 5. Run setup
 
 1. At the top of the editor, pick **setup** in the function list and click **Run**.
    Approve again if asked.
 2. When it finishes, the log shows your **connect link**. It is also saved in
    the **Setup** tab of the new "Daily Desk data" Sheet in your Drive.
 
-## 5. Connect the app
+## 6. Connect the app
 
 - **iPhone:** copy the connect link, open Daily Desk **from your Home Screen**,
   go to **More → Settings → Data source**, paste it and tap **Connect**. (Opening
@@ -73,5 +79,7 @@ on its own, and the app pulls the latest when you open it.
   Desk" at <https://myaccount.google.com/permissions>.
 - **Updating the script:** paste the new `Code.gs`, then **Deploy → Manage
   deployments → edit (pencil) → Version: New version → Deploy**. The URL stays
-  the same, so you don't need a new connect link.
+  the same, so you don't need a new connect link. If the new version needs a new
+  permission (Save receipt needs Google Drive), pick any function such as
+  `hourlySync` and click **Run** once to approve it.
 - Keep the connect link private: anyone with it can read what Daily Desk shows.
