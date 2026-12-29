@@ -230,7 +230,11 @@ export function demoRecent(now = new Date()): MailItem[] {
 /** A made-up year of money. No real figures. */
 export function demoFinances(now = new Date()): FinanceData {
   const net = [182400, 184900, 183100, 187600, 190200, 189000, 193700, 197500, 195800, 200300, 204600, 208900];
-  const base: [string, number][] = [["Housing", 2650], ["Kids & family", 1480], ["Food", 1120], ["Insurance", 610], ["Bills", 540], ["Car", 480], ["Fun", 390]];
+  const base: [string, string, number][] = [
+    ["Bills", "Mortgage", 2350], ["Bills", "Home insurance", 190], ["Bills", "Car insurance", 270], ["Bills", "Utilities", 260], ["Bills", "Phone & internet", 195], ["Bills", "Streaming", 60], ["Bills", "Gym", 45],
+    ["Needs", "Groceries", 820], ["Needs", "Childcare", 900], ["Needs", "Kids activities", 240], ["Needs", "Gas", 210], ["Needs", "Vet", 90], ["Needs", "Medical", 130],
+    ["Wants", "Dining out", 310], ["Wants", "Vacation", 420], ["Wants", "Clothes", 140], ["Wants", "Games", 60],
+  ];
   const months = net.map((n, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - (net.length - 1 - i), 1);
     const wobble = (k: number) => 1 + (((i * 7 + k * 5) % 9) - 4) / 25; // steady, varied, never random
@@ -239,7 +243,7 @@ export function demoFinances(now = new Date()): FinanceData {
       net: n,
       income: [{ name: "Paychecks", amount: 7800 }, { name: "Commission", amount: 1600 + ((i * 3) % 5) * 150 }],
       out: [
-        ...base.map(([name, amount], k) => ({ name, amount: name === "Housing" ? amount : Math.round(amount * wobble(k)) })),
+        ...base.map(([group, name, amount], k) => ({ group, name, amount: name === "Mortgage" ? amount : Math.round(amount * wobble(k)) })),
         { name: "No category", amount: 240, kind: "unsorted" as const },
         { name: "Savings", amount: 900, kind: "saved" as const },
       ],

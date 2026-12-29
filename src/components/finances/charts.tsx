@@ -163,76 +163,125 @@ export function MiniBars({ months }: { months: FinanceMonth[] }) {
 const COLOR: Record<FlowLine["kind"], string> = { in: UP, saved: UP, left: UP, spent: DOWN, drawn: DOWN, unsorted: "var(--money-unsorted)" };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-/** Where a month's income went. Phones start at total income so labels fit. */
+/** Where a month's income went: groups, then subcategories. Phones start at total income so labels fit. */
 export function Sankey({ month }: { month: FinanceMonth }) {
   const hatch = useId().replace(/:/g, "");
-  const { sources, targets, total } = flowOf(month);
+  const { sources, groups, rest, total } = flowOf(month);
   if (!total) return <p className="py-6 text-[15px] text-muted">Nothing recorded for {monthName(month.month, "long")} yet.</p>;
   return (
     <Sized>
       {(w) => {
         const phone = w < 560;
-        const H = phone ? 280 : 320;
+        const wide = w >= 760;
         const NODE = 12;
-        const GAP = 20;
-        const k = H / total;
+        const GAP = phone ? 19 : 21; // room for one label line
+        const BREAK = 14; // extra space between groups
+        const k = (phone ? 300 : 340) / total;
         const h = (v: number) => Math.max(1, v * k);
-        const outH = targets.reduce((s, t) => s + h(t.amount), 0) + GAP * (targets.length - 1);
-        const inH = targets.reduce((s, t) => s + h(t.amount), 0);
         const top = 26;
-        const right = phone ? 158 : 230;
+        const right = phone ? 160 : 215;
         const xOut = w - right;
-        const xMid = phone ? 0 : Math.round(w * 0.38);
-        const xIn = phone ? 0 : 150;
-        const yMid = phone ? top : top + (outH - inH) / 2;
+        const xIn = wide ? 140 : 0; // sources need the wide layout
+        const xMid = wide ? Math.round(xIn + (xOut - xIn) * 0.3) : 0;
+        const xGroup = Math.round(xMid + (xOut - xMid) * (phone ? 0.42 : 0.5));
+
+        // Right column: each group's subcategories, then the rest. A group's bar sits beside the middle of its own.
+        let y = top;
+        let from = 0;
+        const place = (amounts: number[]) => {
+          const at = amounts.map((a) => {
+            const start = y;
+            y += h(a) + GAP;
+            return start;
+          });
+          const size = amounts.reduce((s, a) => s + h(a), 0);
+          const end = y - GAP;
+          const start = at[0];
+          y += BREAK;
+          const block = { at, size, mid: (start + end - size) / 2, from };
+          from += size;
+          return block;
+        };
+        const blocks = groups.map((g) => ({ g, ...place(g.subs.map((s) => s.amount)) }));
+        const ends = rest.map((l) => ({ l, ...place([l.amount]) }));
+        const inH = from;
+        const outH = y - GAP - BREAK - top;
         const inGap = 30;
         const srcH = sources.reduce((s, l) => s + h(l.amount), 0) + inGap * (sources.length - 1);
-        const height = Math.max(outH, phone ? 0 : srcH) + top + 12;
-        const cum = (lines: FlowLine[], gap: number, start: number) =>
-          lines.map((_, i) => start + lines.slice(0, i).reduce((s, l) => s + h(l.amount) + gap, 0));
-        const yOut = cum(targets, GAP, top);
-        const yFrom = cum(targets, 0, yMid);
-        const ySrc = cum(sources, inGap, Math.max(top, yMid - (inGap * (sources.length - 1)) / 2));
-        const yTo = cum(sources, 0, yMid);
+        const height = Math.max(outH, wide ? srcH : 0) + top + 12;
+        const yMid = top + (outH - inH) / 2;
+        const before = (lines: { amount: number }[], i: number, gap = 0) => lines.slice(0, i).reduce((s, l) => s + h(l.amount) + gap, 0);
+        const ySrc = Math.max(top, yMid - (inGap * (sources.length - 1)) / 2);
+
         const ribbon = (xa: number, ya: number, xb: number, yb: number, t: number, color: string, key: string) => {
           const c = (xa + xb) / 2;
           return <path key={key} d={`M${xa} ${ya}C${c} ${ya} ${c} ${yb} ${xb} ${yb}v${t}C${c} ${yb + t} ${c} ${ya + t} ${xa} ${ya + t}z`} fill={color} opacity={0.32} />;
         };
         const label = phone ? "text-[13px]" : "text-[15px]";
+        const end = (name: string, amount: number, yy: number, fill: string, key: string) => (
+          <g key={key}>
+            <rect x={xOut} y={yy} width={NODE} height={h(amount)} rx={Math.min(3, h(amount) / 2)} fill={fill} />
+            <text x={xOut + NODE + 8} y={yy + h(amount) / 2 + 5} className={`fill-muted ${label}`}>
+              {clip(name, phone ? 14 : 18)} <tspan className="fill-ink font-semibold">{usd(amount)}</tspan>
+            </text>
+          </g>
+        );
+        const spoken = [...groups.map((g) => `${g.name} ${usd(g.amount)} (${g.subs.map((s) => `${s.name} ${usd(s.amount)}`).join(", ")})`), ...rest.map((l) => `${l.name} ${usd(l.amount)}`)];
         return (
-          <svg width={w} height={height} role="img" aria-label={`${monthName(month.month, "long")}: ${targets.map((t) => `${t.name} ${usd(t.amount)}`).join(", ")}`}>
+          <svg width={w} height={height} role="img" aria-label={`${monthName(month.month, "long")}: ${spoken.join(", ")}`}>
             <defs>
               <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <rect width="6" height="6" fill="var(--money-unsorted)" />
                 <rect width="2" height="6" fill="var(--surface)" />
               </pattern>
             </defs>
-            {targets.map((t, i) => ribbon(xMid + NODE, yFrom[i], xOut, yOut[i], h(t.amount), COLOR[t.kind], `${t.kind}-${t.name}`))}
-            {!phone &&
-              sources.map((s, i) => (
-                <g key={`${s.kind}-${s.name}`}>
-                  {ribbon(xIn + NODE, ySrc[i], xMid, yTo[i], h(s.amount), COLOR[s.kind], "r")}
-                  <rect x={xIn} y={ySrc[i]} width={NODE} height={h(s.amount)} rx={3} fill={COLOR[s.kind]} />
-                  <text x={xIn - 10} y={ySrc[i] + h(s.amount) / 2 - 3} textAnchor="end" className={`fill-muted ${label}`}>
-                    {clip(s.name, 17)}
-                  </text>
-                  <text x={xIn - 10} y={ySrc[i] + h(s.amount) / 2 + 16} textAnchor="end" className={`fill-ink font-semibold ${label}`}>
-                    {usd(s.amount)}
-                  </text>
-                </g>
-              ))}
+            {blocks.map((b) => (
+              <g key={b.g.name}>
+                {ribbon(xMid + NODE, yMid + b.from, xGroup, b.mid, b.size, DOWN, "in")}
+                {b.g.subs.map((s, i) => ribbon(xGroup + NODE, b.mid + before(b.g.subs, i), xOut, b.at[i], h(s.amount), DOWN, s.name))}
+              </g>
+            ))}
+            {ends.map((e) => (
+              <g key={e.l.name}>
+                {/* Not spending, so it runs past the group column without a bar. */}
+                {ribbon(xMid + NODE, yMid + e.from, xGroup, e.at[0], e.size, COLOR[e.l.kind], "a")}
+                <rect x={xGroup} y={e.at[0]} width={xOut - xGroup} height={e.size} fill={COLOR[e.l.kind]} opacity={0.32} />
+              </g>
+            ))}
+            {wide &&
+              sources.map((s, i) => {
+                const yy = ySrc + before(sources, i, inGap);
+                return (
+                  <g key={`${s.kind}-${s.name}`}>
+                    {ribbon(xIn + NODE, yy, xMid, yMid + before(sources, i), h(s.amount), COLOR[s.kind], "r")}
+                    <rect x={xIn} y={yy} width={NODE} height={h(s.amount)} rx={3} fill={COLOR[s.kind]} />
+                    <text x={xIn - 10} y={yy + h(s.amount) / 2 - 3} textAnchor="end" className={`fill-muted ${label}`}>
+                      {clip(s.name, 16)}
+                    </text>
+                    <text x={xIn - 10} y={yy + h(s.amount) / 2 + 16} textAnchor="end" className={`fill-ink font-semibold ${label}`}>
+                      {usd(s.amount)}
+                    </text>
+                  </g>
+                );
+              })}
             <rect x={xMid} y={yMid} width={NODE} height={inH} rx={3} fill={UP} />
-            <text x={phone ? 0 : xMid + NODE / 2} y={yMid - 10} textAnchor={phone ? "start" : "middle"} className={`fill-ink font-semibold ${label}`}>
+            <text x={wide ? xMid + NODE / 2 : 0} y={yMid - 10} textAnchor={wide ? "middle" : "start"} className={`fill-ink font-semibold ${label}`} stroke="var(--surface)" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">
               {sources.some((s) => s.kind === "drawn") ? "Money used" : "Income"} {usd(total)}
             </text>
-            {targets.map((t, i) => (
-              <g key={`${t.kind}-${t.name}`}>
-                <rect x={xOut} y={yOut[i]} width={NODE} height={h(t.amount)} rx={Math.min(3, h(t.amount) / 2)} fill={t.kind === "unsorted" ? `url(#${hatch})` : COLOR[t.kind]} />
-                <text x={xOut + NODE + 8} y={yOut[i] + h(t.amount) / 2 + 5} className={`fill-muted ${label}`}>
-                  {clip(t.name, phone ? 13 : 20)} <tspan className="fill-ink font-semibold">{usd(t.amount)}</tspan>
+            {blocks.map((b) => (
+              <g key={b.g.name}>
+                <rect x={xGroup} y={b.mid} width={NODE} height={b.size} rx={Math.min(3, b.size / 2)} fill={DOWN} />
+                {b.g.subs.map((s, i) => end(s.name, s.amount, b.at[i], DOWN, s.name))}
+                {/* Beside its bar, with an outline so it reads over the ribbons. */}
+                <text x={xGroup - 7} y={b.mid + b.size / 2 - 3} textAnchor="end" className={`fill-ink font-semibold ${label}`} stroke="var(--surface)" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">
+                  {clip(b.g.name, phone ? 9 : 16)}
+                  <tspan x={xGroup - 7} dy={phone ? 16 : 18}>
+                    {usd(b.g.amount)}
+                  </tspan>
                 </text>
               </g>
             ))}
+            {ends.map((e) => end(e.l.name, e.l.amount, e.at[0], e.l.kind === "unsorted" ? `url(#${hatch})` : COLOR[e.l.kind], e.l.name))}
           </svg>
         );
       }}

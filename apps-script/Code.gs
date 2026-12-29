@@ -327,10 +327,12 @@ function readFinances_(ss, now, last) {
     var today = isoDate_(now);
     var months = financeMonths(today, FINANCE_START, String(plan.first_month || '').slice(0, 7));
     var base = '/plans/' + encodeURIComponent(plan.id);
-    var paths = [base + '/accounts', base + '/scheduled_transactions'];
+    var paths = [base + '/accounts', base + '/scheduled_transactions', base + '/categories'];
     if (months.length) paths.push(base + '/transactions?since_date=' + months[0] + '-01');
     var got = ynabGet_(token, paths);
-    var txs = months.length ? got[2].transactions : [];
+    var txs = months.length ? got[3].transactions : [];
+    var groups = categoryGroups(got[2].category_groups);
+    var showUnder = readShowUnder_(ss, groups);
     var totals = financeTotals(got[0].accounts);
 
     // One row per month in the Sheet, so history outlives a YNAB Fresh Start.
@@ -338,12 +340,17 @@ function readFinances_(ss, now, last) {
     var saved = readFinanceRows_(tab);
     months.forEach(function (m) {
       if (saved[m] && saved[m].planId !== plan.id && m !== today.slice(0, 7)) return; // an earlier plan's month: keep it
-      var row = Object.assign({ month: m, net: netAtEndOf(m, totals.net, got[0].accounts, txs) }, financeFlow(txs, got[0].accounts, m));
+      var row = Object.assign({ month: m, net: netAtEndOf(m, totals.net, got[0].accounts, txs) }, financeFlow(txs, got[0].accounts, m, groups));
       upsert_(tab, 'm' + m, ['m' + m, plan.id, row.net, JSON.stringify({ income: row.income, out: row.out, toSort: row.toSort }), now.toISOString()]);
       saved[m] = { planId: plan.id, row: row };
     });
     return Object.assign({ status: 'ok', asOf: now.toISOString() }, totals, {
-      months: Object.keys(saved).sort().slice(-24).map(function (m) { return saved[m].row; }),
+      months: Object.keys(saved).sort().slice(-24).map(function (m) {
+        return Object.assign({}, saved[m].row, { out: saved[m].row.out.map(function (l) {
+          var under = showUnder[(l.group || '') + '|' + l.name];
+          return under ? Object.assign({}, l, { sub: under }) : l;
+        }) });
+      }),
       upcoming: upcomingMoney(got[1].scheduled_transactions, got[0].accounts, today, FINANCE_UPCOMING_DAYS),
       investmentsUpdated: investmentsUpdated(got[0].accounts, txs),
     });
@@ -364,6 +371,29 @@ function ynabGet_(token, paths) {
     if (code !== 200) throw new Error('YNAB couldn’t be read (' + code + '). It will try again on the next sync.');
     return JSON.parse(res.getContentText()).data;
   });
+}
+
+/**
+ * The Sheet's "Money groups" tab lists every YNAB category, and new ones are
+ * added as they appear. Daily Desk sorts them by itself; typing a name in the
+ * third column puts that category under it instead, in every month.
+ */
+function readShowUnder_(ss, groups) {
+  var tab = tab_(ss, 'Money groups', ['YNAB group', 'Category', 'Show under (blank = automatic)']);
+  var out = {}, listed = {}, fresh = [];
+  tab.getDataRange().getValues().slice(1).forEach(function (r) {
+    var key = r[0] + '|' + r[1];
+    listed[key] = true;
+    if (String(r[2] || '').trim()) out[key] = String(r[2]).trim();
+  });
+  Object.keys(groups).forEach(function (id) {
+    var g = groups[id], key = g.group + '|' + g.name;
+    if (!g.group || listed[key]) return;
+    listed[key] = true;
+    fresh.push([g.group, g.name, '']);
+  });
+  if (fresh.length) tab.getRange(tab.getLastRow() + 1, 1, fresh.length, 3).setValues(fresh);
+  return out;
 }
 
 function readFinanceRows_(tab) {
@@ -751,12 +781,23 @@ function netAtEndOf(month, netNow, accounts, txs) {
   return Math.round((netNow - later / 1000) * 100) / 100;
 }
 
+/** Category id → its name and YNAB group ('' once hidden, when YNAB no longer says which group it was in). */
+function categoryGroups(list) {
+  var out = {};
+  (list || []).forEach(function (g) {
+    if (g.internal || /^(Internal Master Category|Credit Card Payments)$/i.test(g.name)) return;
+    var group = /^Hidden Categories$/i.test(g.name) ? '' : cleanName(g.name).replace(/\|/g, '/');
+    (g.categories || []).forEach(function (c) { if (!c.deleted) out[c.id] = { group: group, name: cleanName(c.name) }; });
+  });
+  return out;
+}
+
 /**
  * Where a month's income went. Leaves out moves between your own accounts,
  * activity inside investment accounts, and starting balances. Unsorted
  * amounts are netted, so an unmatched card payment cancels itself out.
  */
-function financeFlow(txs, accounts, month) {
+function financeFlow(txs, accounts, month, groups) {
   var inPlan = {}, income = {}, spent = {}, saved = {}, unsorted = 0, count = 0;
   accounts.forEach(function (a) { inPlan[a.id] = !!a.on_budget; });
   var add = function (o, k, v) { o[k] = (o[k] || 0) + v; };
@@ -772,8 +813,9 @@ function financeFlow(txs, accounts, month) {
       } else if (/^Inflow:/i.test(x.category_name)) {
         add(income, cleanName(x.payee_name || t.payee_name || 'Income'), x.amount);
       } else {
-        add(spent, cat, -x.amount);
-        if ((x.transfer_account_id && inPlan[x.transfer_account_id] === false) || /\b(savings?|invest(ing|ments?)?|retirement)\b/i.test(cat)) saved[cat] = true;
+        var key = ((groups && groups[x.category_id]) || { group: '' }).group + '|' + cat;
+        add(spent, key, -x.amount);
+        if ((x.transfer_account_id && inPlan[x.transfer_account_id] === false) || /\b(savings?|invest(ing|ments?)?|retirement)\b/i.test(cat)) saved[key] = true;
       }
     });
   });
@@ -784,7 +826,8 @@ function financeFlow(txs, accounts, month) {
     else if (income[k] < 0) out.push({ name: k, amount: dollars_(-income[k]) });
   });
   Object.keys(spent).forEach(function (k) {
-    if (spent[k] > 0) out.push(Object.assign({ name: k, amount: dollars_(spent[k]) }, saved[k] ? { kind: 'saved' } : {}));
+    var bar = k.indexOf('|');
+    if (spent[k] > 0) out.push(Object.assign({ name: k.slice(bar + 1), amount: dollars_(spent[k]) }, bar ? { group: k.slice(0, bar) } : {}, saved[k] ? { kind: 'saved' } : {}));
     else credits -= spent[k];
   });
   if (credits > 0) inc.push({ name: 'Refunds', amount: dollars_(credits) });

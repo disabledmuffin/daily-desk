@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(readFileSync(new URL("./Code.gs", import.meta.url), "utf8"), ctx);
-const { classifyEmail, awayDays, buildPlan, displayName, guessEvent, applyTodoMeta, groupLabel, pickReceiptAttachments, safeName, pickPlan, financeMonths, financeTotals, netAtEndOf, financeFlow, upcomingMoney, investmentsUpdated } = ctx;
+const { classifyEmail, awayDays, buildPlan, displayName, guessEvent, applyTodoMeta, groupLabel, pickReceiptAttachments, safeName, pickPlan, financeMonths, financeTotals, netAtEndOf, financeFlow, categoryGroups, upcomingMoney, investmentsUpdated } = ctx;
 
 const base = { me: "tim@example.com", to: "tim@example.com", lastFromMe: false, important: false };
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -162,6 +162,16 @@ describe("finances", () => {
       toSort: 3,
     });
   });
+  it("keeps each category's YNAB group", () => {
+    const groups = categoryGroups([
+      { name: "🧾 Bills", categories: [{ id: "r", name: "🏠 Rent" }] },
+      { name: "Hidden Categories", categories: [{ id: "h", name: "Old" }] },
+      { name: "Credit Card Payments", categories: [{ id: "c", name: "Card" }] },
+    ]);
+    expect(plain(groups)).toEqual({ r: { group: "Bills", name: "Rent" }, h: { group: "", name: "Old" } });
+    const f = financeFlow([tx("2027-01-05", -900000, "🏠 Rent", { category_id: "r" }), tx("2027-01-06", -5000, "Old", { category_id: "h" })], accounts, "2027-01", groups);
+    expect(plain(f.out)).toEqual([{ name: "Rent", amount: 900, group: "Bills" }, { name: "Old", amount: 5 }]);
+  });
   it("lists bills and paychecks in the next 14 days", () => {
     const s = (date_next, amount, extra) => ({ date_next, amount, account_id: "chk", frequency: "monthly", payee_name: "ZELLE 123", ...extra });
     const up = upcomingMoney(
@@ -180,8 +190,7 @@ describe("finances", () => {
 });
 
 describe("readFinances_ with stand-in Google services", () => {
-  const rows = [];
-  const tab = {
+  const makeTab = (rows) => ({
     getLastRow: () => rows.length,
     getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }),
     getRange: (r, c, n, w) => ({
@@ -190,17 +199,21 @@ describe("readFinances_ with stand-in Google services", () => {
       setFontWeight() {},
     }),
     appendRow: (r) => rows.push([...r]),
-  };
-  rows.push(["month", "planId", "netAssets", "detail", "updatedAt"]);
+  });
+  const rows = [["month", "planId", "netAssets", "detail", "updatedAt"]];
+  const groupRows = [["YNAB group", "Category", "Show under"]];
+  const tabs = { Finances: makeTab(rows), "Money groups": makeTab(groupRows) };
+  let categories = [{ id: "f", name: "Food" }];
   const requests = [];
   let plan = "old";
   let code = 200;
   let props = {};
   const tx = (date, amount, category_name, payee_name = "Shop") => ({ date, amount, category_name, payee_name, account_id: "chk", subtransactions: [] });
-  const txs = { old: [tx("2027-01-05", 3000000, "Inflow: Ready to Assign", "Paycheck"), tx("2027-02-02", -500000, "Food")], new: [tx("2027-02-10", 2500000, "Inflow: Ready to Assign", "Starting Balance")] };
+  const txs = { old: [tx("2027-01-05", 3000000, "Inflow: Ready to Assign", "Paycheck"), { ...tx("2027-02-02", -500000, "Food"), category_id: "f" }], new: [tx("2027-02-10", 2500000, "Inflow: Ready to Assign", "Starting Balance")] };
   const reply = (url) => {
     if (url.endsWith("/plans")) return { plans: [{ id: plan, name: "Plan", last_modified_on: "x", first_month: plan === "old" ? "2027-01-01" : "2027-02-01" }] };
     if (url.endsWith("/accounts")) return { accounts: [{ id: "chk", type: "checking", on_budget: true, balance: 2500000 }] };
+    if (url.endsWith("/categories")) return { category_groups: [{ name: "Needs", categories }] };
     if (url.endsWith("/scheduled_transactions")) return { scheduled_transactions: [] };
     return { transactions: txs[plan] };
   };
@@ -209,7 +222,7 @@ describe("readFinances_ with stand-in Google services", () => {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null }) },
     UrlFetchApp: { fetchAll: (rs) => rs.map((r) => (requests.push(r), { getResponseCode: () => code, getContentText: () => JSON.stringify({ data: reply(r.url) }) })) },
   });
-  const ss = { getSheetByName: () => tab };
+  const ss = { getSheetByName: (n) => tabs[n] };
   const sync = (d, last) => plain(ctx.readFinances_(ss, d, last));
 
   it("is off without a token, and makes no requests", () => {
@@ -224,6 +237,15 @@ describe("readFinances_ with stand-in Google services", () => {
     expect(requests.every((r) => r.method === "get")).toBe(true);
     expect(JSON.stringify(f)).not.toContain("secret-token");
     expect(JSON.stringify(rows)).not.toContain("secret-token");
+  });
+  it("lists new categories in the Sheet once, and uses what you type there", () => {
+    expect(groupRows.slice(1)).toEqual([["Needs", "Food", ""]]);
+    groupRows[1][2] = "Eating";
+    categories = [...categories, { id: "n", name: "New thing" }];
+    const f = sync(new Date(2027, 1, 3));
+    expect(groupRows.slice(1)).toEqual([["Needs", "Food", "Eating"], ["Needs", "New thing", ""]]);
+    expect(f.months[1].out).toEqual([{ name: "Food", amount: 500, group: "Needs", sub: "Eating" }]);
+    expect(JSON.stringify(rows)).not.toContain("Eating");
   });
   it("shows balances but no months before January 2027", () => {
     const f = sync(new Date(2026, 11, 29));

@@ -114,12 +114,43 @@ function Income({ months }: { months: FinanceMonth[] }) {
       )}
       <details className="mt-3 border-t border-line pt-1">
         <summary className="flex min-h-[44px] cursor-pointer items-center text-[15px] font-semibold text-primary">Every category</summary>
-        <div className="grid gap-x-8 md:grid-cols-2">
-          <Lines rows={flow.sources.map((s) => ({ key: s.name, name: s.name, note: "in", value: usd(s.amount) }))} />
-          <Lines rows={flow.targets.map((t) => ({ key: `${t.kind}-${t.name}`, name: t.name, note: "", value: usd(t.amount) }))} />
+        <div className="gap-x-8 md:columns-2">
+          <Group name="Money in" amount={flow.total}>
+            <Lines rows={flow.sources.map((s) => ({ key: `${s.kind}-${s.name}`, name: s.name, note: "", value: usd(s.amount) }))} />
+          </Group>
+          {flow.groups.map((g) => (
+            <Group key={g.name} name={g.name} amount={g.amount}>
+              {g.subs.map((s) => (
+                <div key={s.name} className="border-t border-line py-2.5 text-[15px]">
+                  <p className="flex items-baseline justify-between gap-3">
+                    {s.name} <span className="font-semibold tabular-nums">{usd(s.amount)}</span>
+                  </p>
+                  {(s.lines.length > 1 || s.lines[0].name !== s.name) && (
+                    <p className="text-[14px] text-muted">{s.lines.map((l) => (s.lines.length > 1 ? `${l.name} ${usd(l.amount)}` : l.name)).join(" · ")}</p>
+                  )}
+                </div>
+              ))}
+            </Group>
+          ))}
+          {flow.rest.length > 0 && (
+            <Group name="Not spent or not sorted">
+              <Lines rows={flow.rest.map((l) => ({ key: l.kind, name: l.name, note: "", value: usd(l.amount) }))} />
+            </Group>
+          )}
         </div>
       </details>
     </Card>
+  );
+}
+
+function Group({ name, amount, children }: { name: string; amount?: number; children: ReactNode }) {
+  return (
+    <section className="mb-5 break-inside-avoid">
+      <h3 className="flex items-baseline justify-between gap-3 pb-1.5 text-[16px] font-semibold">
+        {name} {amount !== undefined && <span className="tabular-nums">{usd(amount)}</span>}
+      </h3>
+      {children}
+    </section>
   );
 }
 

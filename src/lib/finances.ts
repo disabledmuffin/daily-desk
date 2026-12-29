@@ -2,7 +2,13 @@
 import { isoDate } from "./time";
 
 /** kind: "saved" = put away rather than spent; "unsorted" = no category in YNAB yet. */
-export type MoneyLine = { name: string; amount: number; kind?: "saved" | "unsorted" };
+export type MoneyLine = {
+  name: string;
+  amount: number;
+  kind?: "saved" | "unsorted";
+  group?: string; // its YNAB group, such as Bills
+  sub?: string; // your own choice from the Sheet's "Money groups" tab
+};
 
 export type FinanceMonth = {
   month: string; // YYYY-MM
@@ -47,24 +53,74 @@ export const changes = (months: FinanceMonth[]): (number | null)[] => months.map
 const total = (lines: { amount: number }[]) => lines.reduce((s, l) => s + l.amount, 0);
 const cents = (n: number) => Math.round(n * 100) / 100;
 
+// Everyday words that place a category under a subcategory. The first match wins.
+const SUBS: [string, RegExp][] = [
+  ["Family support", /\b(alimony|(spousal|child) support)\b/i],
+  ["Insurance", /\binsurance\b/i],
+  ["Pets", /\b(pets?|dogs?|cats?|vet)\b/i],
+  ["Kids", /\b(kids?|child(ren)?|childcare|daycare|preschool|school|babysit\w*|baby|sitter|camp)\b/i],
+  ["Subscriptions", /\b(streaming|subscriptions?|memberships?|gym|software|apps?)\b/i],
+  ["Utilities", /\b(utilit\w+|electric\w*|water|sewer|trash|internet|wi-?fi|phone|mobile|cable)\b/i],
+  ["Housing", /\b(rent|mortgage|hoa|property tax(es)?|home|house|household|furniture|yard)\b/i],
+  ["Transport", /\b(car|auto|gas|fuel|parking|tolls?|transport\w*|transit|uber|lyft)\b/i],
+  ["Health", /\b(health|medical|doctor|dentist|dental|pharmacy|therapy|vision)\b/i],
+  ["Eating out", /\b(dining|restaurants?|eating out|takeout|coffee|bars?)\b/i],
+  ["Groceries", /\b(grocer\w+|food|supplies)\b/i],
+  ["Travel", /\b(vacations?|travel|trips?|flights?|hotels?)\b/i],
+  ["Shopping", /\b(cloth\w+|shopping|shoes|gifts?|electronics)\b/i],
+  ["Fun", /\b(fun|games?|gaming|entertainment|hobb\w+|movies|music|sports?|books?)\b/i],
+  ["Fees & interest", /\b(fees?|interest|debt)\b/i],
+  ["Unplanned", /\b(forgot|unplanned|unexpected|emergenc\w+|misc\w*)\b/i],
+];
+
+/** Where a category sits inside its group. One that matches nothing keeps its own name, so it still shows. */
+export const subOf = (l: MoneyLine): string => l.sub ?? SUBS.find(([, words]) => words.test(l.name))?.[0] ?? l.name;
+
 export type FlowLine = { name: string; amount: number; kind: "in" | "spent" | "saved" | "unsorted" | "left" | "drawn" };
+export type FlowSub = { name: string; amount: number; lines: MoneyLine[] };
+export type FlowGroup = { name: string; amount: number; subs: FlowSub[] };
+
+const UNGROUPED = "Other spending";
+const ORDER = ["Bills", "Needs", "Wants"];
+
+/** A month's spending as YNAB groups, then subcategories. Any other YNAB group follows Bills, Needs and Wants by itself. */
+export function groupsOf(m: FinanceMonth): FlowGroup[] {
+  const groups = new Map<string, Map<string, MoneyLine[]>>();
+  for (const l of m.out.filter((l) => !l.kind)) {
+    const name = l.group || UNGROUPED;
+    const subs = groups.get(name) ?? new Map<string, MoneyLine[]>();
+    groups.set(name, subs.set(subOf(l), [...(subs.get(subOf(l)) ?? []), l]));
+  }
+  const rank = (g: FlowGroup) => (g.name === UNGROUPED ? 99 : (ORDER.indexOf(g.name) + 1 || 50));
+  return [...groups]
+    .map(([name, subs]) => {
+      const list = [...subs].map(([sub, lines]) => ({ name: sub, amount: cents(total(lines)), lines })).sort((a, b) => b.amount - a.amount);
+      return { name, amount: cents(total(list)), subs: list };
+    })
+    .sort((a, b) => rank(a) - rank(b) || b.amount - a.amount);
+}
+
+/** Keeps the biggest subcategories and folds the rest into one, so the chart stays readable. */
+function fold(g: FlowGroup, max: number): FlowGroup {
+  if (g.subs.length <= max) return g;
+  const rest = g.subs.slice(max - 1);
+  return { ...g, subs: [...g.subs.slice(0, max - 1), { name: `Smaller (${rest.length})`, amount: cents(total(rest)), lines: rest.flatMap((s) => s.lines) }] };
+}
 
 /**
- * One month as the two sides of a Sankey, which always balance: biggest
- * spending first, small categories folded into "Other", then unsorted, savings
- * and what's left. If more went out than came in, the gap shows as money in.
+ * One month as a Sankey, which always balances: money in, then groups and
+ * their subcategories, then what isn't spending (no category yet, savings,
+ * left over). If more went out than came in, the gap shows as money in.
  */
-export function flowOf(m: FinanceMonth, maxSpending = 8): { sources: FlowLine[]; targets: FlowLine[]; total: number } {
-  const spending = m.out.filter((l) => !l.kind).sort((a, b) => b.amount - a.amount);
-  const shown = spending.length > maxSpending ? spending.slice(0, maxSpending - 1) : spending;
-  const rest = spending.slice(shown.length);
+export function flowOf(m: FinanceMonth, maxSubs = 5): { sources: FlowLine[]; groups: FlowGroup[]; rest: FlowLine[]; total: number } {
+  const groups = groupsOf(m).map((g) => fold(g, maxSubs));
   const left = cents(total(m.income) - total(m.out));
-  const targets: FlowLine[] = [
-    ...shown.map((l) => ({ name: l.name, amount: l.amount, kind: "spent" as const })),
-    ...(rest.length ? [{ name: `Other (${rest.length})`, amount: cents(total(rest)), kind: "spent" as const }] : []),
-    ...m.out.filter((l) => l.kind).sort((a, b) => (a.kind === "saved" ? 1 : 0) - (b.kind === "saved" ? 1 : 0)).map((l) => ({ name: l.name, amount: l.amount, kind: l.kind! })),
-    ...(left > 0 ? [{ name: "Left over", amount: left, kind: "left" as const }] : []),
-  ];
+  const sum = (kind: "unsorted" | "saved") => cents(total(m.out.filter((l) => l.kind === kind)));
+  const rest: FlowLine[] = [
+    { name: "No category", amount: sum("unsorted"), kind: "unsorted" as const },
+    { name: "Savings", amount: sum("saved"), kind: "saved" as const },
+    { name: "Left over", amount: left, kind: "left" as const },
+  ].filter((l) => l.amount > 0);
   const incomes = [...m.income].sort((a, b) => b.amount - a.amount);
   const moreIn = incomes.slice(3);
   const sources: FlowLine[] = [
@@ -72,7 +128,7 @@ export function flowOf(m: FinanceMonth, maxSpending = 8): { sources: FlowLine[];
     ...(moreIn.length ? [{ name: `Other (${moreIn.length})`, amount: cents(total(moreIn)), kind: "in" as const }] : []),
     ...(left < 0 ? [{ name: "From balances", amount: -left, kind: "drawn" as const }] : []),
   ];
-  return { sources, targets, total: cents(total(targets)) };
+  return { sources, groups, rest, total: cents(total(groups) + total(rest)) };
 }
 
 /** This month's biggest categories beside the average of up to three finished months before it. */
