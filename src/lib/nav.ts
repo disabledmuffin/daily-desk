@@ -1,4 +1,4 @@
-import { CalendarDays, History, Inbox, ListTodo, MoreHorizontal, Settings, Sun, type LucideIcon } from "lucide-react";
+import { CalendarDays, History, Inbox, ListTodo, MoreHorizontal, Settings, Sun, Wallet, type LucideIcon } from "lucide-react";
 import type { NavCounts } from "./types";
 
 export type NavItem = {
@@ -14,6 +14,7 @@ export const NAV: NavItem[] = [
   { href: "/inbox", label: "Inbox actions", icon: Inbox, badge: "inbox", badgeLabel: "emails need you" },
   { href: "/todos", label: "To-dos", icon: ListTodo },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, badge: "calendar", badgeLabel: "calendar conflicts" },
+  { href: "/finances", label: "Finances", icon: Wallet },
   { href: "/history", label: "History", icon: History },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -27,7 +28,7 @@ export const TABS: NavItem[] = [
   { href: "/more", label: "More", icon: MoreHorizontal },
 ];
 
-export const MORE_ITEMS = NAV.filter((n) => ["/history", "/settings"].includes(n.href));
+export const MORE_ITEMS = NAV.filter((n) => ["/finances", "/history", "/settings"].includes(n.href));
 
 export function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");

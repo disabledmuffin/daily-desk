@@ -1,5 +1,6 @@
 // Seeded "Demo workspace" data (spec §7, Phase 1). Dates are generated relative
 // to today so the demo always looks current. Nothing here touches Google.
+import type { FinanceData } from "./finances";
 import type { DaySummary, Family, InboxItem, MailItem, Meeting, NavCounts, PlanTask, ReviewStats, Todo, WaitingItem } from "./types";
 import { addDays, atTime, isoDate, startOfDay } from "./time";
 
@@ -224,4 +225,38 @@ export function demoRecent(now = new Date()): MailItem[] {
     { id: "r4", from: "Corner Pharmacy", subject: "Order ready for pickup", receivedAt: ago(52), attachments: 0 },
     ...demoInbox(now).map((m) => ({ id: m.id, from: m.from, subject: m.subject, receivedAt: m.receivedAt, attachments: 0 })),
   ].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+}
+
+/** A made-up year of money. No real figures. */
+export function demoFinances(now = new Date()): FinanceData {
+  const net = [182400, 184900, 183100, 187600, 190200, 189000, 193700, 197500, 195800, 200300, 204600, 208900];
+  const base: [string, number][] = [["Housing", 2650], ["Kids & family", 1480], ["Food", 1120], ["Insurance", 610], ["Bills", 540], ["Car", 480], ["Fun", 390]];
+  const months = net.map((n, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (net.length - 1 - i), 1);
+    const wobble = (k: number) => 1 + (((i * 7 + k * 5) % 9) - 4) / 25; // steady, varied, never random
+    return {
+      month: isoDate(d).slice(0, 7),
+      net: n,
+      income: [{ name: "Paychecks", amount: 7800 }, { name: "Commission", amount: 1600 + ((i * 3) % 5) * 150 }],
+      out: [
+        ...base.map(([name, amount], k) => ({ name, amount: name === "Housing" ? amount : Math.round(amount * wobble(k)) })),
+        { name: "No category", amount: 240, kind: "unsorted" as const },
+        { name: "Savings", amount: 900, kind: "saved" as const },
+      ],
+      toSort: 6,
+    };
+  });
+  const bank = 4310;
+  const cards = -1260;
+  return {
+    status: "ok", asOf: now.toISOString(), net: 208900, bank, cards, investments: 208900 - bank - cards, months,
+    upcoming: [
+      { date: day(3, now), name: "Mortgage", amount: -1400 },
+      { date: day(5, now), name: "Internet", amount: -75 },
+      { date: day(9, now), name: "Phone", amount: -120 },
+      { date: day(13, now), name: "Car insurance", amount: -270 },
+      { date: day(14, now), name: "Paycheck", amount: 3900 },
+    ],
+    investmentsUpdated: isoDate(now),
+  };
 }

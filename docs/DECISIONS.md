@@ -104,3 +104,13 @@ Tim chose **Google Apps Script + a home-screen app**. He didn't want new account
 - Trips: a flight out and the flight back home (up to 3 weeks apart) are one trip, named after the destination city (airport code lookup).
 - Inbox: Delete moves the whole conversation to Gmail Trash (30 days to restore).
 - Save receipt (any inbox email, including the new "All mail" view of the last 14 days): saves attachments that are PDFs/images named like a bill or receipt; if none, the only PDF when the subject is about a bill; otherwise a PDF of the email. Goes to the folder in the RECEIPTS_FOLDER script property (path from My Drive, kept out of this repo). Each email is saved at most once (Sheet tab "Receipts").
+
+## Finances from YNAB (2026-12-29)
+
+- Today has a small Finances card under Trips and Kids, blurred until tapped. It blurs again after a minute, on leaving Today, or when the app goes to the background. The blurred card draws stand-in shapes, not the real figures.
+- Finances page: net assets by month with the change underneath, a Sankey of where each month's income went, the next 14 days of scheduled bills and paychecks, and this month against the average of up to three before it. On phones it's under More.
+- Net assets = bank accounts, less credit cards, plus investments. Home, mortgage and loans are left out.
+- The Apps Script reads YNAB with a token in the YNAB_TOKEN script property (GET requests only). Figures live in the private Sheet and on the devices, never in this repo.
+- Data starts January 2027. Each month is saved in the Sheet's "Finances" tab so history survives a Fresh Start; the current month and the two before it are refreshed on every sync, because late imports and categories change them. The first month shows no change.
+- Starting balances and balance adjustments aren't counted as income. Money with no category shows as its own striped bar, netted.
+- Investment balances are updated by hand in YNAB; the app asks once a month.
