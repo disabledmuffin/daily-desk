@@ -22,6 +22,7 @@ const SCOPES = [
     "Keep Waiting items and a log in one private Sheet it creates",
   ],
   ["Run when you’re away", "The hourly sync"],
+  ["Connect to an external service", "Reads your balances and spending from YNAB, if you add a token. It never changes anything there"],
 ];
 
 /** Pulls the connect payload out of a full link or a bare code. */

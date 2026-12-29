@@ -8,6 +8,7 @@ import { PlanToday } from "./PlanToday";
 import { RANGES, RangeTabs, type Range } from "./RangeTabs";
 import { DayAgenda, TodayAgenda } from "./Agenda";
 import { CustodyStrip, KidsCard } from "./Kids";
+import { FinancesCard } from "@/components/finances/FinancesCard";
 import { TripChip, TripsCard } from "./Trips";
 import { custodySummary } from "@/lib/family";
 import { findTrips } from "@/lib/trips";
@@ -77,9 +78,10 @@ export function TodayView() {
           <h2 className="mt-8 mb-3 text-[18px] font-semibold md:text-[20px]">{range === "7d" ? "Rest of the week" : "Next 30 days"}</h2>
           <DayAgenda days={data.days.slice(1)} meetings={data.meetings} isAway={ws.isAway} />
         </div>
-        <aside className="space-y-5" aria-label="Trips and kids">
+        <aside className="space-y-5" aria-label="Trips, kids and finances">
           <TripsCard trips={trips} now={now} />
           <KidsCard meetings={data.meetings} today={data.today} />
+          <FinancesCard now={now} />
         </aside>
       </div>
 

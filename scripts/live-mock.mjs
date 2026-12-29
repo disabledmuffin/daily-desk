@@ -34,6 +34,12 @@ const snapshot = {
   waiting: [],
   plan: [{ id: "L1:T1", title: "Pay water bill", estimateMin: 0, reason: "Overdue · My Tasks", done: false }],
   review: { newMatters: 2, resolved: 0, awaitingReply: 0 },
+  // The first month after a Fresh Start: one bar, no change yet, overspent, one category unsorted.
+  finances: {
+    status: "ok", asOf: new Date().toISOString(), net: 51234, bank: 2000, cards: -766, investments: 50000, investmentsUpdated: null,
+    months: [{ month: "2027-01", net: 51234, income: [{ name: "Paycheck", amount: 3000 }], out: [{ name: "Rent", amount: 2800 }, { name: "Groceries & Supplies", amount: 700 }, { name: "No category", amount: 90, kind: "unsorted" }], toSort: 2 }],
+    upcoming: [{ date: ymd(day(2)), name: "Rent", amount: -2800 }],
+  },
 };
 
 const calls = [];
@@ -77,6 +83,20 @@ await p.waitForTimeout(300);
 const tick = calls.find((c) => c.action === "apply" && c.op?.type === "updateTodo");
 if (!tick || tick.op.id !== "L1:T1" || tick.op.patch.done !== true) fail("tick did not reach Google Tasks: " + JSON.stringify(tick));
 await p.screenshot({ path: "/tmp/live-today.png", fullPage: true });
+
+if (await p.getByText("$51,234").count()) fail("amounts are in the page while blurred");
+if (!(await p.getByText(/update your investment balances/).isVisible())) fail("investment reminder missing");
+await p.getByRole("button", { name: "Show finances" }).click();
+if (!(await p.getByText("$51,234").isVisible())) fail("amounts not shown after a click");
+await p.getByRole("link", { name: /See all finances/ }).click();
+await p.getByText("Where my income went").waitFor();
+await p.getByText("From balances").first().waitFor();
+if (!(await p.getByText(/Starts in February/).isVisible())) fail("first month should explain the missing change");
+await p.screenshot({ path: "/tmp/live-finances.png", fullPage: true });
+await p.getByRole("button", { name: "Hide amounts" }).click();
+if (await p.getByText("$51,234").count()) fail("Hide amounts left amounts in the page");
+await p.goto(base + "/");
+if (!(await p.getByRole("button", { name: "Show finances" }).isVisible())) fail("card not blurred again after leaving Today");
 
 await p.goto(base + "/inbox/");
 await p.screenshot({ path: "/tmp/live-inbox.png", fullPage: true });

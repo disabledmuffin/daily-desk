@@ -130,3 +130,22 @@ body {
   --cal-family: #e09a72;
   --cal-work: #93a5cc;
 }
+
+/* Finances: money in or kept, money out, and amounts with no category yet */
+:root {
+  --money-in: #1f6f48;
+  --money-out: #d9824a;
+  --money-unsorted: #9a9184;
+}
+:root[data-theme="dark"] {
+  --money-in: #57ad7c;
+  --money-out: #d98a55;
+  --money-unsorted: #8f877b;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --money-in: #57ad7c;
+    --money-out: #d98a55;
+    --money-unsorted: #8f877b;
+  }
+}

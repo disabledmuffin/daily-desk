@@ -8,6 +8,8 @@
  *    called "Daily Desk data" in your Drive.
  *  - Makes changes only when the app asks AND you confirmed them in the app:
  *    adds calendar events, saves Gmail DRAFTS, adds/completes Google Tasks.
+ *  - If you add a YNAB_TOKEN script property, reads your YNAB balances and
+ *    spending for the Finances page. It only ever reads; it never changes YNAB.
  *  - It never sends email. There is no send code in this file.
  *
  * Security: the web app only answers requests that carry your private access
@@ -22,6 +24,8 @@ var DAYS_AHEAD = 31;
 var INBOX_DAYS = 7;
 var CACHE_MAX_AGE_MIN = 15;
 var RECENT_DAYS = 14;
+var FINANCE_START = '2027-01'; // finance charts begin here (after the YNAB Fresh Start)
+var FINANCE_UPCOMING_DAYS = 14;
 
 // ---------------------------------------------------------------------------
 // Setup & maintenance (run these from the Apps Script editor)
@@ -119,6 +123,7 @@ function buildSnapshot_(force) {
       recent: readRecent_(),
       todoGroups: tasks.groups,
       todos: tasks.todos,
+      finances: readFinances_(ss, now, cached && cached.finances),
     };
     writeCache_(ss, snap);
     return withLocal_(ss, snap);
@@ -302,6 +307,73 @@ function readReceipts_(ss) {
   var out = {};
   tab_(ss, 'Receipts', ['messageId', 'files', 'savedAt']).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
     if (r[0]) out[r[0]] = r[1].split(' | ');
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Finances (YNAB, read only). The access token is a Script property, YNAB_TOKEN;
+// it stays in this script and is never sent to the app.
+// ---------------------------------------------------------------------------
+
+/** What the Finances page shows. A YNAB problem never stops the rest of the sync. */
+function readFinances_(ss, now, last) {
+  var props = PropertiesService.getScriptProperties();
+  var token = String(props.getProperty('YNAB_TOKEN') || '').trim();
+  if (!token) return { status: 'off' };
+  try {
+    var plan = pickPlan(ynabGet_(token, ['/plans'])[0].plans, String(props.getProperty('YNAB_PLAN') || ''));
+    if (!plan) throw new Error('No YNAB plan found. Check the YNAB_PLAN script property.');
+    var today = isoDate_(now);
+    var months = financeMonths(today, FINANCE_START, String(plan.first_month || '').slice(0, 7));
+    var base = '/plans/' + encodeURIComponent(plan.id);
+    var paths = [base + '/accounts', base + '/scheduled_transactions'];
+    if (months.length) paths.push(base + '/transactions?since_date=' + months[0] + '-01');
+    var got = ynabGet_(token, paths);
+    var txs = months.length ? got[2].transactions : [];
+    var totals = financeTotals(got[0].accounts);
+
+    // One row per month in the Sheet, so history outlives a YNAB Fresh Start.
+    var tab = tab_(ss, 'Finances', ['month', 'planId', 'netAssets', 'detail', 'updatedAt']);
+    var saved = readFinanceRows_(tab);
+    months.forEach(function (m) {
+      if (saved[m] && saved[m].planId !== plan.id && m !== today.slice(0, 7)) return; // an earlier plan's month: keep it
+      var row = Object.assign({ month: m, net: netAtEndOf(m, totals.net, got[0].accounts, txs) }, financeFlow(txs, got[0].accounts, m));
+      upsert_(tab, 'm' + m, ['m' + m, plan.id, row.net, JSON.stringify({ income: row.income, out: row.out, toSort: row.toSort }), now.toISOString()]);
+      saved[m] = { planId: plan.id, row: row };
+    });
+    return Object.assign({ status: 'ok', asOf: now.toISOString() }, totals, {
+      months: Object.keys(saved).sort().slice(-24).map(function (m) { return saved[m].row; }),
+      upcoming: upcomingMoney(got[1].scheduled_transactions, got[0].accounts, today, FINANCE_UPCOMING_DAYS),
+      investmentsUpdated: investmentsUpdated(got[0].accounts, txs),
+    });
+  } catch (err) {
+    console.error(err);
+    var msg = String((err && err.message) || err);
+    return last && last.status === 'ok' ? Object.assign({}, last, { error: msg }) : { status: 'error', error: msg };
+  }
+}
+
+function ynabGet_(token, paths) {
+  return UrlFetchApp.fetchAll(paths.map(function (p) {
+    return { url: 'https://api.ynab.com/v1' + p, method: 'get', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+  })).map(function (res) {
+    var code = res.getResponseCode();
+    if (code === 401) throw new Error('YNAB didn’t accept the access token. Make a new one and update YNAB_TOKEN in Script properties.');
+    if (code === 429) throw new Error('YNAB’s hourly limit was reached. It will try again on the next sync.');
+    if (code !== 200) throw new Error('YNAB couldn’t be read (' + code + '). It will try again on the next sync.');
+    return JSON.parse(res.getContentText()).data;
+  });
+}
+
+function readFinanceRows_(tab) {
+  var out = {};
+  tab.getDataRange().getValues().slice(1).forEach(function (r) {
+    if (!r[0]) return;
+    try {
+      var m = String(r[0]).slice(1);
+      out[m] = { planId: r[1], row: Object.assign({ month: m, net: Number(r[2]) }, JSON.parse(r[3])) };
+    } catch (e) { /* an edited row: skip it */ }
   });
   return out;
 }
@@ -629,6 +701,137 @@ function groupLabel(groups, id) {
   if (!g) return id;
   var p = g.parentId && groups.filter(function (x) { return x.id === g.parentId; })[0];
   return p ? p.name + ' › ' + g.name : g.name;
+}
+
+// --- Finances (pure). YNAB amounts are in thousandths; outflows are negative. ---
+
+var BANK_TYPES = { checking: 1, savings: 1, cash: 1 };
+var OWN_NAMES = /^(starting balance|(reconciliation|manual) balance adjustment)$/i;
+
+function dollars_(milli) { return Math.round(milli / 10) / 100; }
+
+/** The plan in use: YNAB_PLAN by name if set, else the latest one that a Fresh Start hasn't archived. */
+function pickPlan(plans, name) {
+  if (name.trim()) return plans.filter(function (p) { return p.name.toLowerCase() === name.trim().toLowerCase(); })[0] || null;
+  var live = plans.filter(function (p) { return !/\barchived\b/i.test(p.name); });
+  return (live.length ? live : plans).slice().sort(function (a, b) { return String(b.last_modified_on || '').localeCompare(String(a.last_modified_on || '')); })[0] || null;
+}
+
+/** This month and up to two before it (late imports and categories still change those), oldest first. */
+function financeMonths(today, start, planStart) {
+  var y = +today.slice(0, 4), m = +today.slice(5, 7), out = [];
+  for (var i = 2; i >= 0; i--) {
+    var n = y * 12 + m - 1 - i;
+    var key = Math.floor(n / 12) + '-' + ('0' + ((n % 12) + 1)).slice(-2);
+    if (key >= start && key >= (planStart || '')) out.push(key);
+  }
+  return out;
+}
+
+/** 'bank' | 'card' | 'investment', or '' for accounts left out of net assets (home, mortgage, loans). */
+function accountKind(a) {
+  if (a.deleted) return '';
+  if (BANK_TYPES[a.type]) return 'bank';
+  if (a.type === 'creditCard') return 'card';
+  return a.type === 'otherAsset' ? 'investment' : '';
+}
+
+/** Net assets = bank accounts, less card balances, plus investments. */
+function financeTotals(accounts) {
+  var t = { bank: 0, card: 0, investment: 0 };
+  accounts.forEach(function (a) { var k = accountKind(a); if (k) t[k] += a.balance; });
+  return { net: dollars_(t.bank + t.card + t.investment), bank: dollars_(t.bank), cards: dollars_(t.card), investments: dollars_(t.investment) };
+}
+
+/** Net assets at the end of a month: today's, minus everything dated after it. */
+function netAtEndOf(month, netNow, accounts, txs) {
+  var counted = {}, later = 0;
+  accounts.forEach(function (a) { if (accountKind(a)) counted[a.id] = true; });
+  txs.forEach(function (t) { if (!t.deleted && counted[t.account_id] && t.date.slice(0, 7) > month) later += t.amount; });
+  return Math.round((netNow - later / 1000) * 100) / 100;
+}
+
+/**
+ * Where a month's income went. Leaves out moves between your own accounts,
+ * activity inside investment accounts, and starting balances. Unsorted
+ * amounts are netted, so an unmatched card payment cancels itself out.
+ */
+function financeFlow(txs, accounts, month) {
+  var inPlan = {}, income = {}, spent = {}, saved = {}, unsorted = 0, count = 0;
+  accounts.forEach(function (a) { inPlan[a.id] = !!a.on_budget; });
+  var add = function (o, k, v) { o[k] = (o[k] || 0) + v; };
+  txs.forEach(function (t) {
+    if (t.deleted || !inPlan[t.account_id] || t.date.slice(0, 7) !== month || OWN_NAMES.test(t.payee_name || '')) return;
+    var subs = (t.subtransactions || []).filter(function (x) { return !x.deleted; });
+    (subs.length ? subs : [t]).forEach(function (x) {
+      var cat = x.category_name && x.category_name !== 'Uncategorized' ? cleanName(x.category_name) : '';
+      if (!cat) {
+        if (x.transfer_account_id) return;
+        unsorted += x.amount;
+        count++;
+      } else if (/^Inflow:/i.test(x.category_name)) {
+        add(income, cleanName(x.payee_name || t.payee_name || 'Income'), x.amount);
+      } else {
+        add(spent, cat, -x.amount);
+        if ((x.transfer_account_id && inPlan[x.transfer_account_id] === false) || /\b(savings?|invest(ing|ments?)?|retirement)\b/i.test(cat)) saved[cat] = true;
+      }
+    });
+  });
+  var credits = 0;
+  var inc = [], out = [];
+  Object.keys(income).forEach(function (k) {
+    if (income[k] > 0) inc.push({ name: k, amount: dollars_(income[k]) });
+    else if (income[k] < 0) out.push({ name: k, amount: dollars_(-income[k]) });
+  });
+  Object.keys(spent).forEach(function (k) {
+    if (spent[k] > 0) out.push(Object.assign({ name: k, amount: dollars_(spent[k]) }, saved[k] ? { kind: 'saved' } : {}));
+    else credits -= spent[k];
+  });
+  if (credits > 0) inc.push({ name: 'Refunds', amount: dollars_(credits) });
+  if (unsorted > 0) inc.push({ name: 'No category', amount: dollars_(unsorted), kind: 'unsorted' });
+  if (unsorted < 0) out.push({ name: 'No category', amount: dollars_(-unsorted), kind: 'unsorted' });
+  var big = function (a, b) { return b.amount - a.amount; };
+  return { income: inc.sort(big), out: out.sort(big), toSort: count };
+}
+
+/** Scheduled bills and paychecks from today, soonest first. */
+function upcomingMoney(scheduled, accounts, today, days) {
+  var inPlan = {}, out = [];
+  accounts.forEach(function (a) { inPlan[a.id] = !!a.on_budget; });
+  var step = { daily: 1, weekly: 7, everyOtherWeek: 14 };
+  var noon = function (iso) { return new Date(iso + 'T12:00:00'); };
+  var end = noon(today);
+  end.setDate(end.getDate() + days);
+  var last = isoDate_(end);
+  scheduled.forEach(function (s) {
+    if (s.deleted || !inPlan[s.account_id]) return;
+    if (s.transfer_account_id && inPlan[s.transfer_account_id]) return; // e.g. paying your own card
+    var memo = String(s.memo || '').split('(')[0].trim();
+    var cat = s.category_name && !/^(Inflow:|Uncategorized$|Split)/i.test(s.category_name) ? s.category_name : '';
+    var name = cleanName(memo && memo.length <= 40 ? memo : cat || s.payee_name || 'Scheduled');
+    for (var d = noon(s.date_next); isoDate_(d) <= last; d.setDate(d.getDate() + step[s.frequency])) {
+      if (isoDate_(d) >= today) out.push({ date: isoDate_(d), name: name, amount: dollars_(s.amount) });
+      if (!step[s.frequency]) break;
+    }
+  });
+  return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.amount - b.amount; });
+}
+
+/** The oldest "last updated" date among investment accounts, or null if one was never updated. */
+function investmentsUpdated(accounts, txs) {
+  var dates = accounts.filter(function (a) { return accountKind(a) === 'investment' && !a.closed; }).map(function (a) {
+    var d = String(a.last_reconciled_at || '').slice(0, 10);
+    txs.forEach(function (t) {
+      if (!t.deleted && t.account_id === a.id && /balance adjustment$/i.test(t.payee_name || '') && t.date > d) d = t.date;
+    });
+    return d;
+  }).sort();
+  return dates[0] || null;
+}
+
+/** Drops a leading emoji: "🛒 Groceries" → "Groceries". */
+function cleanName(s) {
+  return String(s).replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s+/g, ' ').trim() || String(s);
 }
 
 // ---------------------------------------------------------------------------

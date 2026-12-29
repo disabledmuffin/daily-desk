@@ -1,5 +1,5 @@
 // Demo backend: seeded data, nothing leaves the browser.
-import { demoRecent, DEMO_CALENDARS, DEMO_STATUS_FINDINGS, TODO_GROUPS, demoInbox, demoIsAway, demoMeetings, demoPlan, demoReview, demoTodos, demoWaiting } from "../demo-data";
+import { demoFinances, demoRecent, DEMO_CALENDARS, DEMO_STATUS_FINDINGS, TODO_GROUPS, demoInbox, demoIsAway, demoMeetings, demoPlan, demoReview, demoTodos, demoWaiting } from "../demo-data";
 import { addDays, isoDate, startOfDay } from "../time";
 import type { Backend, RemoteSnapshot } from "./types";
 
@@ -25,6 +25,7 @@ export const demoBackend: Backend = {
       waiting: demoWaiting(today),
       plan: demoPlan,
       review: demoReview,
+      finances: demoFinances(now),
     };
   },
   async sync() {

@@ -2,6 +2,7 @@
 // Today: the demo backend (everything in the browser). Later: the Apps Script
 // backend (your Google account, synced hourly). Screens never talk to either
 // directly; they read the workspace store, which talks to the active backend.
+import type { Finances } from "../finances";
 import type { InboxItem, InboxStatus, MailItem, Meeting, PlanTask, ReviewStats, Todo, TodoGroupNode, WaitingItem } from "../types";
 
 /** Everything the screens show. A backend returns this on each sync. */
@@ -21,6 +22,7 @@ export type RemoteSnapshot = {
   waiting: WaitingItem[];
   plan: PlanTask[];
   review: ReviewStats;
+  finances?: Finances; // from YNAB, read by the script (newer scripts)
 };
 
 /** Changes the app asks a backend to make. There is deliberately no "send email". */

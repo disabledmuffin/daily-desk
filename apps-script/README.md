@@ -71,6 +71,29 @@ folders (for example `Expenses/Receipts`). The folder must already exist.
 The first sync takes up to a minute. After that the script refreshes every hour
 on its own, and the app pulls the latest when you open it.
 
+## 7. (Optional) Finances from YNAB
+
+Shows net assets (bank accounts, less credit cards, plus investment accounts),
+where each month's income went, and upcoming bills. The script only reads YNAB.
+
+1. In YNAB on the web, open **Account Settings → Developer Settings** and click
+   **New Token**. Copy the token right away: YNAB shows it once. It works like a
+   password for your YNAB account, so only paste it in the next step.
+2. In the script, open **Project Settings → Script properties** and add
+   `YNAB_TOKEN` with the token as its value. The token stays in your script and
+   is never sent to the app.
+3. In the editor, pick **hourlySync** and click **Run** once. Google asks you to
+   approve "Connect to an external service". Then deploy a new version (see
+   "Updating the script" below).
+
+- Charts begin in January 2027 (`FINANCE_START` in `Code.gs`). Each month is kept
+  in the **Finances** tab of your Sheet, so it survives a YNAB Fresh Start.
+- Investment accounts are YNAB tracking accounts of type **Asset**. YNAB doesn't
+  follow the market, so once a month open each one, choose **Reconcile** and
+  enter its value. Daily Desk reminds you.
+- The script uses your most recently changed plan that isn't archived. To name
+  one instead, add a `YNAB_PLAN` script property.
+
 ## Good to know
 
 - **To-do groups are your Google Tasks lists.** Create lists called Home, Money,
@@ -80,6 +103,6 @@ on its own, and the app pulls the latest when you open it.
 - **Updating the script:** paste the new `Code.gs`, then **Deploy → Manage
   deployments → edit (pencil) → Version: New version → Deploy**. The URL stays
   the same, so you don't need a new connect link. If the new version needs a new
-  permission (Save receipt needs Google Drive), pick any function such as
+  permission (Save receipt needs Google Drive, YNAB needs external connections), pick any function such as
   `hourlySync` and click **Run** once to approve it.
 - Keep the connect link private: anyone with it can read what Daily Desk shows.
