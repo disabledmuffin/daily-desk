@@ -27,6 +27,10 @@ describe("classifyEmail", () => {
     expect(classifyEmail({ ...base, from: "Delta <noreply@delta.com>", subject: "Your flight itinerary", body: "Confirmation number ABC" }).kind).toBe("event");
     expect(classifyEmail({ ...base, from: "Xcel <noreply@xcel.com>", subject: "Your bill is ready", body: "Your payment is due Jan 5." }).kind).toBe("action");
   });
+  it("never offers a reply on automated bank or store emails", () => {
+    expect(classifyEmail({ ...base, from: "Citi <alerts@citi.com>", subject: "Your payment confirmation", body: "We received your payment. Have questions? Call us. Unsubscribe" })).toBeNull();
+    expect(classifyEmail({ ...base, from: "Bank <alerts@bank.com>", subject: "You've scheduled a payment", body: "Sign in at https://bank.com/auth/login/ulink?x=1 to review." })?.kind).not.toBe("reply");
+  });
   it("ignores newsletters asking rhetorical questions", () => {
     expect(classifyEmail({ ...base, from: "News <newsletter@site.com>", subject: "Weekly", body: "Ready for 2027?" })).toBeNull();
   });

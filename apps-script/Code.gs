@@ -479,12 +479,15 @@ var PATTERNS = {
   away: /\b(away|ooo|out of office|vacation|holiday|pto)\b/i,
 };
 
+// Signs of a mass or automated email (banks, stores, alerts): never offer a reply for these.
+var AUTOMATED = /(unsubscribe|manage (your )?(email )?preferences|view (this|it) in (your )?browser|do not reply|please don.t reply|this is an automated|automated message|you are receiving this|privacy policy|©|&copy;)/i;
+
 /** Decides whether an email needs you. Returns {kind, needed, reason, draft?} or null. */
 function classifyEmail(m) {
   if (m.lastFromMe) return null; // you already replied
   var text = m.subject + '\n' + m.body;
   if (PATTERNS.delivery.test(text)) return null; // Tim: no delivery updates
-  var machine = PATTERNS.machine.test(m.from);
+  var machine = PATTERNS.machine.test(m.from) || AUTOMATED.test(m.body);
   if (PATTERNS.event.test(text)) {
     return { kind: 'event', needed: 'Looks like a booking or appointment. Check the date and add it to your calendar.', reason: 'Mentions a booking, flight or appointment' };
   }
@@ -492,7 +495,7 @@ function classifyEmail(m) {
     return { kind: 'action', needed: firstSentence(m.body) || m.subject, reason: 'Asks you to pay, renew, confirm or sign something' };
   }
   var toMe = (m.to || '').toLowerCase().indexOf(m.me) >= 0;
-  var asks = /\?/.test(m.body.slice(0, 1500));
+  var asks = !!firstQuestion(m.body.slice(0, 1500));
   if (!machine && toMe && asks) {
     return { kind: 'reply', needed: firstQuestion(m.body) || 'Asks you a question', reason: 'A direct question to you, not answered yet', draft: '' };
   }
@@ -568,7 +571,8 @@ function firstSentence(body) {
 }
 
 function firstQuestion(body) {
-  var q = String(body || '').replace(/\s+/g, ' ').match(/([^.!?]{8,160}\?)/);
+  var text = String(body || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ');
+  var q = text.match(/([^.!?]{8,160}\?)/);
   return q ? q[1].trim() : '';
 }
 

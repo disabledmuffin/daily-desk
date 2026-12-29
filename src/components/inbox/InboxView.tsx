@@ -111,7 +111,7 @@ export function InboxView() {
                         {m.deadline && <Chip tone="warn">{relativeDue(m.deadline)}</Chip>}
                       </div>
 
-                      {(m.suggestedEvent || m.draft !== undefined) && (
+                      {(m.suggestedEvent || offerDraft(m)) && (
                         <div className="mt-4 flex flex-wrap gap-2">
                           {m.suggestedEvent && (
                             <Button
@@ -123,7 +123,7 @@ export function InboxView() {
                               <CalendarPlus size={16} aria-hidden="true" /> Add to calendar?
                             </Button>
                           )}
-                          {m.draft !== undefined && (
+                          {offerDraft(m) && (
                             <Button
                               variant={m.suggestedEvent ? "soft" : "primary"}
                               size="sm"
@@ -381,4 +381,14 @@ function AllMail() {
       </ul>
     </Card>
   );
+}
+
+/**
+ * Only offer a reply when the question looks like a person asking. Automated
+ * mail (bank or store notices) often has "Have questions?" or a link with "?".
+ * The script filters these too; this also covers mail synced before that.
+ */
+function offerDraft(m: InboxItem) {
+  if (m.draft === undefined) return false;
+  return !/https?:|www\.|\.(com|net|org)\b|\/[\w-]+\?|^(have|any|got) questions\?|need (help|assistance)\?|questions\?$/i.test(m.needed.trim());
 }
