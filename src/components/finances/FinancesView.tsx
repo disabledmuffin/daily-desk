@@ -38,11 +38,11 @@ function Figures({ f }: { f: FinanceData }) {
       <Card className="p-5">
         <p className="text-[14px] text-muted">Net assets</p>
         <p className="text-[36px] leading-tight font-semibold tracking-[-0.02em] md:text-[48px]">{usd(f.net)}</p>
-        <p className="text-[14px] text-muted">
-          {change != null && <span className="whitespace-nowrap">{signed(change)} this month · </span>}
-          <span className="whitespace-nowrap">Bank {usd(f.bank)} · </span>
-          <span className="whitespace-nowrap">Cards {usd(f.cards)} · </span>
-          <span className="whitespace-nowrap">Investments {usd(f.investments)}</span>
+        <p className="flex flex-wrap gap-x-3 text-[14px] text-muted">
+          {change != null && <span>{signed(change)} this month</span>}
+          <span>Bank {usd(f.bank)}</span>
+          <span>Cards {usd(f.cards)}</span>
+          <span>Investments {usd(f.investments)}</span>
         </p>
         {investmentsDue(f, now) && (
           <p className="mt-2 text-[14px]">
