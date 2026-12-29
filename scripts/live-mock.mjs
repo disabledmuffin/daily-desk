@@ -89,7 +89,7 @@ if (!(await p.getByRole("button", { name: /Draft reply/ }).isVisible())) fail("d
 
 await p.getByRole("radio", { name: "All mail" }).click();
 await p.getByRole("button", { name: /Save receipt/ }).click();
-await p.getByText("Saved to receipts").waitFor();
+await p.getByText("Saved", { exact: true }).waitFor();
 const rc = calls.filter((c) => c.action === "saveReceipt");
 if (rc.length !== 1 || rc[0].messageId !== "g9") fail("saveReceipt call wrong: " + JSON.stringify(rc));
 

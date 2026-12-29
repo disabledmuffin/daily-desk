@@ -111,35 +111,40 @@ export function InboxView() {
                         {m.deadline && <Chip tone="warn">{relativeDue(m.deadline)}</Chip>}
                       </div>
 
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {m.suggestedEvent && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => setPanel(isOpen && panel?.kind === "event" ? null : { id: m.id, kind: "event" })}
-                            aria-expanded={isOpen && panel?.kind === "event"}
-                          >
-                            <CalendarPlus size={16} aria-hidden="true" /> Add to calendar?
-                          </Button>
-                        )}
-                        {m.draft !== undefined && (
-                          <Button
-                            variant={m.suggestedEvent ? "soft" : "primary"}
-                            size="sm"
-                            onClick={() => setPanel(isOpen && panel?.kind === "draft" ? null : { id: m.id, kind: "draft" })}
-                            aria-expanded={isOpen && panel?.kind === "draft"}
-                          >
-                            <PenLine size={16} aria-hidden="true" /> Draft reply
-                          </Button>
-                        )}
-                        <Button size="sm" onClick={() => makeTodo(m)}>
+                      {(m.suggestedEvent || m.draft !== undefined) && (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {m.suggestedEvent && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => setPanel(isOpen && panel?.kind === "event" ? null : { id: m.id, kind: "event" })}
+                              aria-expanded={isOpen && panel?.kind === "event"}
+                            >
+                              <CalendarPlus size={16} aria-hidden="true" /> Add to calendar?
+                            </Button>
+                          )}
+                          {m.draft !== undefined && (
+                            <Button
+                              variant={m.suggestedEvent ? "soft" : "primary"}
+                              size="sm"
+                              onClick={() => setPanel(isOpen && panel?.kind === "draft" ? null : { id: m.id, kind: "draft" })}
+                              aria-expanded={isOpen && panel?.kind === "draft"}
+                            >
+                              <PenLine size={16} aria-hidden="true" /> Draft reply
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {/* The same buttons, in the same spots, on every email. */}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button size="sm" className="w-[128px]" onClick={() => makeTodo(m)}>
                           <ListTodo size={16} aria-hidden="true" /> Make to-do
                         </Button>
                         <ReceiptButton m={m} />
-                        <Button variant="ghost" size="sm" onClick={() => ws.deleteEmail(m)} title="Moves the whole conversation to Gmail Trash">
+                        <Button variant="ghost" size="sm" className="w-[96px]" onClick={() => ws.deleteEmail(m)} title="Moves the whole conversation to Gmail Trash">
                           <Trash2 size={16} aria-hidden="true" /> Delete
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => ws.setInboxStatus(m.id, "dismissed", `Dismissed “${m.subject}”`)}>
+                        <Button variant="ghost" size="sm" className="w-[100px]" onClick={() => ws.setInboxStatus(m.id, "dismissed", `Dismissed “${m.subject}”`)}>
                           <X size={16} aria-hidden="true" /> Dismiss
                         </Button>
                         {m.link && (
@@ -299,8 +304,8 @@ function ReceiptButton({ m }: { m: Pick<MailItem, "id" | "subject"> }) {
   const saved = ws.data.receipts?.[m.id];
   if (saved) {
     return (
-      <span className="inline-flex min-h-[40px] items-center gap-1.5 px-2 text-[14px] text-primary" title={saved.join(", ")}>
-        <Check size={16} aria-hidden="true" /> Saved to receipts
+      <span className="inline-flex min-h-[40px] w-[150px] items-center justify-center gap-1.5 text-[14px] font-semibold text-primary" title={saved.join(", ")}>
+        <Check size={16} aria-hidden="true" /> Saved
       </span>
     );
   }
@@ -308,6 +313,7 @@ function ReceiptButton({ m }: { m: Pick<MailItem, "id" | "subject"> }) {
     <>
       <Button
         size="sm"
+        className="w-[150px]"
         disabled={busy}
         onClick={async () => {
           setBusy(true);

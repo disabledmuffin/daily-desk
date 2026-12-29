@@ -20,7 +20,7 @@ await p.getByRole("button", { name: "Delete" }).first().click();
 if (!(await p.getByText(/in Gmail Trash for 30 days/).first().isVisible())) errs.push("delete not shown");
 await p.getByRole("radio", { name: "All mail" }).click();
 await p.getByRole("button", { name: /Save receipt/ }).first().click();
-await p.getByText("Saved to receipts").first().waitFor();
+await p.getByText("Saved", { exact: true }).first().waitFor();
 
 await p.goto(base + "/todos");
 await p.getByRole("button", { name: "New group" }).click();
