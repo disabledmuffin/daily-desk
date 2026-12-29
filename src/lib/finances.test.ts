@@ -1,20 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { againstUsual, axisTicks, changes, compactSigned, flowOf, investmentsDue, signed, usd, type FinanceData, type FinanceMonth } from "./finances";
+import { againstUsual, axisTicks, changes, compactSigned, flowOf, investmentsDue, signed, subOf, usd, type FinanceData, type FinanceMonth } from "./finances";
 
 const month = (p: Partial<FinanceMonth>): FinanceMonth => ({ month: "2027-01", net: 0, income: [], out: [], toSort: 0, ...p });
 
 describe("flowOf", () => {
-  it("balances, folds small categories and ends with what's left", () => {
-    const out = Array.from({ length: 10 }, (_, i) => ({ name: `C${i}`, amount: 100 - i }));
-    const f = flowOf(month({ income: [{ name: "Pay", amount: 2000 }], out: [...out, { name: "Savings", amount: 50, kind: "saved" }, { name: "No category", amount: 20, kind: "unsorted" }] }));
-    expect(f.targets.map((t) => t.name)).toEqual(["C0", "C1", "C2", "C3", "C4", "C5", "C6", "Other (3)", "No category", "Savings", "Left over"]);
+  const line = (group: string | undefined, name: string, amount: number, extra = {}) => ({ group, name, amount, ...extra });
+  it("goes from groups to subcategories and always balances", () => {
+    const f = flowOf(month({
+      income: [{ name: "Pay", amount: 2000 }],
+      out: [line("Wants", "Games", 40), line("Bills", "Car insurance", 90), line("Goals", "New roof", 30), line("Bills", "Life insurance", 70), line("Bills", "Rent", 900), { name: "Savings", amount: 50, kind: "saved", group: "Needs" }, { name: "No category", amount: 20, kind: "unsorted" }],
+    }));
+    expect(f.groups.map((g) => [g.name, g.amount, g.subs.map((s) => `${s.name} ${s.amount}`)])).toEqual([
+      ["Bills", 1060, ["Housing 900", "Insurance 160"]],
+      ["Wants", 40, ["Fun 40"]],
+      ["Goals", 30, ["New roof 30"]], // a new YNAB group and an unknown category still show
+    ]);
+    expect(f.rest.map((l) => `${l.name} ${l.amount}`)).toEqual(["No category 20", "Savings 50", "Left over 800"]);
     expect(f.total).toBe(2000);
   });
-  it("shows overspending as money from balances", () => {
+  it("folds the smallest subcategories without losing any money", () => {
+    const m = month({ out: ["A", "B", "C", "D", "E", "F", "G"].map((n, i) => line("Bills", n, 100 - i)) });
+    expect(flowOf(m).groups[0].subs.map((s) => s.name)).toEqual(["A", "B", "C", "D", "Smaller (3)"]);
+    expect(flowOf(m).total).toBe(flowOf(m, Infinity).total);
+  });
+  it("shows overspending as money from balances, and spending with no group", () => {
     const f = flowOf(month({ income: [{ name: "Pay", amount: 100 }], out: [{ name: "Food", amount: 140.5 }] }));
     expect(f.sources).toEqual([{ name: "Pay", amount: 100, kind: "in" }, { name: "From balances", amount: 40.5, kind: "drawn" }]);
-    expect(f.targets).toHaveLength(1);
+    expect(f.groups.map((g) => g.name)).toEqual(["Other spending"]);
+    expect(f.rest).toEqual([]);
   });
+});
+
+it("sorts common categories, and your own choice wins", () => {
+  const sub = (name: string, own?: string) => subOf({ name, amount: 1, sub: own });
+  expect(["Alimony", "Property tax", "Internet", "Auto loan", "Gas", "Preschool", "Dog food", "Food", "Restaurants", "Unexpected costs", "Gas & electric"].map((n) => sub(n))).toEqual(
+    ["Family support", "Housing", "Utilities", "Transport", "Transport", "Kids", "Pets", "Groceries", "Eating out", "Unplanned", "Utilities"],
+  );
+  expect([sub("Mystery"), sub("Rent", "My place")]).toEqual(["Mystery", "My place"]);
 });
 
 it("changes start in the second month", () => {

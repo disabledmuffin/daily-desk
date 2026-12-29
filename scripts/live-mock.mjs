@@ -37,7 +37,7 @@ const snapshot = {
   // The first month after a Fresh Start: one bar, no change yet, overspent, one category unsorted.
   finances: {
     status: "ok", asOf: new Date().toISOString(), net: 51234, bank: 2000, cards: -766, investments: 50000, investmentsUpdated: null,
-    months: [{ month: "2027-01", net: 51234, income: [{ name: "Paycheck", amount: 3000 }], out: [{ name: "Rent", amount: 2800 }, { name: "Groceries & Supplies", amount: 700 }, { name: "No category", amount: 90, kind: "unsorted" }], toSort: 2 }],
+    months: [{ month: "2027-01", net: 51234, income: [{ name: "Paycheck", amount: 3000 }], out: [{ name: "Rent", amount: 2800, group: "Bills" }, { name: "Groceries & Supplies", amount: 700, group: "Needs" }, { name: "No category", amount: 90, kind: "unsorted" }], toSort: 2 }],
     upcoming: [{ date: ymd(day(2)), name: "Rent", amount: -2800 }],
   },
 };

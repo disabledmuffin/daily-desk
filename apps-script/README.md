@@ -88,6 +88,10 @@ where each month's income went, and upcoming bills. The script only reads YNAB.
 
 - Charts begin in January 2027 (`FINANCE_START` in `Code.gs`). Each month is kept
   in the **Finances** tab of your Sheet, so it survives a YNAB Fresh Start.
+- The income chart follows your YNAB groups (Bills, Needs, Wants and any you add).
+  To move a category to a different subcategory, type its name in the **Show
+  under** column of your Sheet's **Money groups** tab. New categories are added
+  to that tab by themselves.
 - Investment accounts are YNAB tracking accounts of type **Asset**. YNAB doesn't
   follow the market, so once a month open each one, choose **Reconcile** and
   enter its value. Daily Desk reminds you.
