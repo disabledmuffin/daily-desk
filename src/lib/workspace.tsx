@@ -143,6 +143,8 @@ type Actions = {
   /** Switch data source (connect link or back to demo) and sync. */
   setDataSource: (ds: DataSource, note: string) => void;
   syncNow: () => Promise<void>;
+  /** Background sync: may get the script's cached copy (up to 15 minutes old). */
+  autoSync: () => Promise<void>;
   resetDemo: () => void;
 };
 
@@ -175,12 +177,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const actions = useMemo<Actions>(() => {
     let inflight: Promise<void> | null = null;
-    const sync = () =>
+    let forced: Promise<void> | null = null;
+    const sync = (force = false): Promise<void> =>
       (inflight ??= (async () => {
         const backend = backendFor(read().settings);
         if (backend.kind !== "demo") write((x) => ({ ...x, syncing: true }));
         try {
-          const fresh = await backend.sync(new Date());
+          const fresh = await backend.sync(new Date(), force);
           if (backendFor(read().settings) !== backend) return; // switched mid-sync
           write((x) => ({ ...x, data: fresh ?? { ...x.data, syncedAt: new Date().toISOString() }, syncError: undefined, syncing: false }));
         } catch (e) {
@@ -199,8 +202,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         })
         .catch((e: unknown) => write((x) => ({ ...x, syncError: e instanceof Error ? e.message : String(e) })));
     };
-    const log = (type: HistoryType, text: string) =>
-      write((x) => ({ ...x, history: [{ id: uid(), at: new Date().toISOString(), type, text }, ...x.history].slice(0, 500) }));
+    const log = (type: HistoryType, text: string) => write((x) => ({ ...x, history: [{ id: uid(), at: new Date().toISOString(), type, text }, ...x.history].slice(0, 500) }));
     const data = (fn: (d: RemoteSnapshot) => RemoteSnapshot) => write((x) => ({ ...x, data: fn(x.data) }));
 
     return {
@@ -323,7 +325,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         log("settings", note);
         void sync();
       },
-      syncNow: sync,
+      // Sync now skips the script's 15-minute cache, waiting out any sync already running.
+      autoSync: () => sync(),
+      syncNow: () =>
+        (forced ??= (async () => {
+          try {
+            if (inflight) await inflight;
+            await sync(true);
+          } finally {
+            forced = null;
+          }
+        })()),
       resetDemo: () => {
         try {
           localStorage.removeItem(KEY);
@@ -337,13 +349,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Sync when the app opens and every 15 minutes while it stays open.
-  const { syncNow } = actions;
+  const { autoSync } = actions;
   useEffect(() => {
     if (!hydrated) return;
-    void syncNow();
-    const t = setInterval(() => void syncNow(), 15 * 60_000);
+    void autoSync();
+    const t = setInterval(() => void autoSync(), 15 * 60_000);
     return () => clearInterval(t);
-  }, [hydrated, syncNow, s.settings.dataSource]);
+  }, [hydrated, autoSync, s.settings.dataSource]);
 
   const isAway = useCallback((d: Date) => s.data.awayDays.includes(isoDate(d)), [s.data.awayDays]);
   const calendarVisible = useCallback((name: string) => s.settings.calendars[name] !== false, [s.settings.calendars]);

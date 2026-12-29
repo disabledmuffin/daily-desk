@@ -46,7 +46,8 @@ export interface Backend {
   /** Data to show before the first sync finishes (from cache or seed). */
   initial(now: Date): RemoteSnapshot;
   /** Fetch fresh data. Returns null when there is nothing new (demo). */
-  sync(now: Date): Promise<RemoteSnapshot | null>;
+  /** force skips the server-side cache (the Sync now button). */
+  sync(now: Date, force?: boolean): Promise<RemoteSnapshot | null>;
   /** Apply a change remotely. The app has already applied it locally. */
   apply(op: WriteOp): Promise<void>;
   /** Look for a reply or other sign that a Waiting item is done. */

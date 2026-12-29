@@ -43,7 +43,7 @@ export function appsScriptBackend(opts: { url: string; key: string }): Backend {
     kind: "apps-script",
     label: "Your Google account",
     initial: () => EMPTY_SNAPSHOT,
-    sync: () => call<RemoteSnapshot>("sync"),
+    sync: (_now, force) => call<RemoteSnapshot>("sync", force ? { force: true } : {}),
     apply: (op: WriteOp) => call<void>("apply", { op }),
     checkWaiting: (item: WaitingItem) => call<WaitingFinding>("checkWaiting", { id: item.id }),
     saveReceipt: (messageId: string) => call<ReceiptResult>("saveReceipt", { messageId }),

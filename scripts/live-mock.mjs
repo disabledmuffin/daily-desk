@@ -64,6 +64,10 @@ await p.getByLabel(/Paste your connect link/).fill(`${base}/settings/?connect=${
 await p.getByRole("button", { name: "Connect" }).click();
 await p.getByText("Last synced").waitFor();
 if (!calls.some((c) => c.action === "sync" && c.key === KEY)) fail("no sync call");
+if (calls.some((c) => c.action === "sync" && c.force)) fail("background sync should use the cache");
+await p.getByRole("button", { name: "Sync now" }).click();
+await p.waitForTimeout(500);
+if (!calls.some((c) => c.action === "sync" && c.force === true)) fail("Sync now did not skip the cache");
 
 await p.goto(base + "/");
 await p.getByText("Dentist").first().waitFor();
